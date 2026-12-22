@@ -1,0 +1,60 @@
+# Laptop profile: RTX 3050 Ti (4 GB VRAM), 16 GB RAM.
+# Relative paths resolve against the project root. ${VAR:-default} is expanded from the environment.
+
+run_mode: pretrained          # pretrained | architecture  (see README, "Two run modes")
+
+paths:
+  checkpoint_dir: ${VLJEPA_CHECKPOINT_DIR:-checkpoints}
+  output_dir: ${VLJEPA_OUTPUT_DIR:-outputs}
+
+# Trained VL-JEPA weights: a directory containing manifest.json, relative to checkpoint_dir.
+# null = none (only the frozen vision encoder is then usable in pretrained mode).
+vl_jepa_checkpoint: open-vljepa-msrvtt
+
+backbones:
+  vision_encoder: {repo: facebook/vjepa2-vitl-fpc64-256, config: configs/backbones/vjepa2-vitl.json}
+  llama:          {repo: meta-llama/Llama-3.2-1B,        config: configs/backbones/llama-3.2-1b.json}
+  text_encoder:   {repo: google/embeddinggemma-300m,     config: configs/backbones/embeddinggemma-300m.json}
+  text_decoder:   {config: configs/backbones/y-decoder.json}
+
+model:
+  shared_dim: 1536
+  predictor_layers: 8         # last N layers of Llama-3.2-1B
+  max_query_tokens: 512
+  max_target_tokens: 512
+  pad_queries_to_max: false   # true reproduces fixed-length [PAD]ding; same result, more compute
+  decoder_prefix_tokens: 8    # our choice, the paper does not specify the decoder
+
+vision:
+  num_frames: 4               # must be even (V-JEPA 2 tubelet size is 2)
+  image_size: 256
+  resize_shortest_edge: auto  # auto = what the VL-JEPA checkpoint was trained with, else 292 (V-JEPA 2)
+
+hardware:
+  device: auto                # auto | cuda | cpu   (CUDA_VISIBLE_DEVICES is respected)
+  gpu_memory_limit_gib: null  # e.g. 3.5 to cap this process
+  strategy: resident          # resident = keep used components on the GPU (all fit in 4 GB)
+                              # sequential = one at a time: least memory, slower streaming
+  attention: sdpa
+  # EmbeddingGemma does not support float16 activations (see its model card), hence bfloat16.
+  dtype: {vision_encoder: float16, predictor: float16, text_encoder: bfloat16, text_decoder: float16}
+  # The 262M-parameter token table is only a lookup, so it stays in system RAM.
+  placement: {query_encoder: cpu}
+
+decoding:
+  max_new_tokens: 64
+
+streaming:
+  sample_fps: 2.0
+  stride_frames: 1            # a new window every stride_frames / sample_fps seconds
+  selective: false            # --selective-decoding turns this on
+  smoothing: mean             # none | mean | ema
+  smoothing_window: 3
+  ema_alpha: 0.5
+  detector: variance          # variance (paper Sec. 2) | cosine (distance to last decoded embedding)
+  variance_window: 4
+  variance_threshold: 0.12    # sample.mp4: up to ~0.10 within a scene, 0.25+ at cuts; tune on your videos
+  cosine_threshold: 0.15
+  min_interval_s: 1.0
+
+seed: 0

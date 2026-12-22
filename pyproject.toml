@@ -1,0 +1,39 @@
+[project]
+name = "vl-jepa"
+version = "0.1.0"
+description = "Modular VL-JEPA (arXiv:2512.10942) inference pipeline"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch>=2.6",
+    "transformers>=5.0",
+    "safetensors>=0.4",
+    "huggingface-hub>=1.0",
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+    "pillow>=11.0",
+    "pyyaml>=6.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv]
+package = false
+
+# CUDA wheels. For a cluster with older drivers, change cu132 to e.g. cu126 and re-run `uv lock`.
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "weights: needs downloaded pretrained backbones (skipped when absent)",
+    "gpu: needs a CUDA device",
+]

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+checkpoints/*
+!checkpoints/.gitkeep
+outputs/*
+!outputs/.gitkeep
+examples/*.mp4
+examples/*.jpg
+slurm-*.out
+*.safetensors
+*.pt
+*.pth
+.env
+.idea/
+.vscode/
+.DS_Store

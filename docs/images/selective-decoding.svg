@@ -1,0 +1,36 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 380' role='img' aria-label='Change score over time with decode points' font-family='system-ui, -apple-system, Segoe UI, sans-serif'><rect width='900' height='380' rx='8' fill='#ffffff'/><text x='60.0' y='30.0' font-size='16' fill='#191919' text-anchor='start' font-weight='600'>Change score over a video with three scene cuts</text>
+<text x='60.0' y='50.0' font-size='13' fill='#666666' text-anchor='start' >Variance of the last four embeddings, plotted at the end of each window</text>
+<line x1='60' x2='880' y1='330.0' y2='330.0' stroke='#e7e7e7'/>
+<text x='52.0' y='334.0' font-size='12' fill='#666666' text-anchor='end' >0.0</text>
+<line x1='60' x2='880' y1='252.0' y2='252.0' stroke='#e7e7e7'/>
+<text x='52.0' y='256.0' font-size='12' fill='#666666' text-anchor='end' >0.1</text>
+<line x1='60' x2='880' y1='174.0' y2='174.0' stroke='#e7e7e7'/>
+<text x='52.0' y='178.0' font-size='12' fill='#666666' text-anchor='end' >0.2</text>
+<line x1='60' x2='880' y1='96.0' y2='96.0' stroke='#e7e7e7'/>
+<text x='52.0' y='100.0' font-size='12' fill='#666666' text-anchor='end' >0.3</text>
+<text x='60.0' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >0 s</text>
+<text x='162.5' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >4 s</text>
+<text x='265.0' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >8 s</text>
+<text x='367.5' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >12 s</text>
+<text x='470.0' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >16 s</text>
+<text x='572.5' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >20 s</text>
+<text x='675.0' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >24 s</text>
+<text x='777.5' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >28 s</text>
+<text x='880.0' y='350.0' font-size='12' fill='#666666' text-anchor='middle' >32 s</text>
+<line x1='265.0' x2='265.0' y1='88' y2='330' stroke='#9c9c9c'/>
+<line x1='470.0' x2='470.0' y1='88' y2='330' stroke='#9c9c9c'/>
+<line x1='675.0' x2='675.0' y1='88' y2='330' stroke='#9c9c9c'/>
+<text x='162.5' y='82.0' font-size='13' fill='#191919' text-anchor='middle' >guitar</text>
+<text x='367.5' y='82.0' font-size='13' fill='#191919' text-anchor='middle' >basketball</text>
+<text x='572.5' y='82.0' font-size='13' fill='#191919' text-anchor='middle' >cooking</text>
+<text x='777.5' y='82.0' font-size='13' fill='#191919' text-anchor='middle' >train</text>
+<line x1='60' x2='880' y1='236.4' y2='236.4' stroke='#666666' stroke-dasharray='5 4'/>
+<text x='66.0' y='229.4' font-size='12' fill='#666666' text-anchor='start' >threshold 0.12</text>
+<polyline points='98.4,330.0 111.2,301.7 124.1,299.0 136.9,295.3 149.7,290.9 162.5,302.9 175.3,302.2 188.1,288.4 200.9,294.8 213.8,288.8 226.6,295.5 239.4,299.1 252.2,298.5 265.0,295.4 277.8,285.6 290.6,158.2 303.4,318.1 316.2,315.7 329.1,314.4 341.9,321.6 354.7,324.7 367.5,326.5 380.3,321.6 393.1,289.4 405.9,275.2 418.8,291.1 431.6,302.1 444.4,302.9 457.2,299.2 470.0,297.7 482.8,289.5 495.6,137.1 508.4,252.5 521.2,256.6 534.1,266.7 546.9,318.4 559.7,318.9 572.5,317.1 585.3,319.8 598.1,313.3 610.9,309.1 623.8,314.6 636.6,318.6 649.4,311.7 662.2,313.6 675.0,255.4 687.8,195.4 700.6,163.4 713.4,148.4 726.2,309.5 739.1,303.9 751.9,298.3 764.7,310.0 777.5,315.1 790.3,321.3 803.1,322.7 815.9,320.8 828.8,321.0 841.6,322.1 854.4,321.3 867.2,321.5' fill='none' stroke='#257de0' stroke-width='2' stroke-linejoin='round'/>
+<circle cx='98.4' cy='330.0' r='6' fill='#257de0' stroke='#ffffff' stroke-width='2'/>
+<circle cx='290.6' cy='158.2' r='6' fill='#257de0' stroke='#ffffff' stroke-width='2'/>
+<circle cx='495.6' cy='137.1' r='6' fill='#257de0' stroke='#ffffff' stroke-width='2'/>
+<circle cx='687.8' cy='195.4' r='6' fill='#257de0' stroke='#ffffff' stroke-width='2'/>
+<circle cx='713.4' cy='148.4' r='6' fill='#257de0' stroke='#ffffff' stroke-width='2'/>
+<circle cx='650' cy='46' r='6' fill='#257de0'/>
+<text x='662.0' y='50.0' font-size='13' fill='#191919' text-anchor='start' >decode (5 in 61 windows)</text></svg>
