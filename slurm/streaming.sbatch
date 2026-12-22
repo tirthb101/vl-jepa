@@ -5,7 +5,7 @@
 #
 # Site-specific settings are given at submission, so this file needs no editing:
 #   sbatch --account=ACCOUNT --partition=PARTITION --gres=gpu:a100:1 slurm/streaming.sbatch
-#SBATCH --job-name=vljepa-streaming
+#SBATCH --job-name=demo-streaming
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:1
