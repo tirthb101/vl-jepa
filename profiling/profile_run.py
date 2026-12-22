@@ -314,20 +314,38 @@ def measure(work: Workload, sampler: GpuSampler, iters: int, seconds: float) -> 
     return row
 
 
+def attention_flops(query, key, value, *args, out_shape=None, **kwargs) -> int:
+    """PyTorch's own formula rejects grouped-query attention, which the predictor uses: 8 key/value heads
+    shared by 32 query heads. The arithmetic is the same as with every key/value head repeated."""
+    from torch.utils.flop_counter import sdpa_flop_count
+    batch, heads = query[:2]
+    return sdpa_flop_count(query, (batch, heads, *key[2:]), (batch, heads, *value[2:]))
+
+
 def count_flops(work: Workload) -> dict:
+    """GFLOP per stage. Extra information only, so a failure here must not lose the measurements."""
     from torch.utils.flop_counter import FlopCounterMode
 
+    formulas = {getattr(torch.ops.aten, f"_scaled_dot_product_{kind}"): attention_flops
+                for kind in ("flash_attention", "efficient_attention", "cudnn_attention", "flash_attention_for_cpu")}
+
     class PerStage(Annotator):
-        flops: dict = {}
+        def __init__(self, cuda):
+            super().__init__(cuda)
+            self.flops: dict[str, int] = {}
 
         @contextmanager
         def stage(self, name):
-            with FlopCounterMode(display=False) as counter:
+            with FlopCounterMode(display=False, custom_mapping=formulas) as counter:
                 yield
             self.flops[name] = counter.get_total_flops()
 
     ann = PerStage(work.cuda)
-    work.step(ann)
+    try:
+        work.step(ann)
+    except Exception as e:
+        print(f"FLOP counting failed, continuing without it: {type(e).__name__}: {e}", flush=True)
+        return {}
     return {k: v / 1e9 for k, v in ann.flops.items() if v}
 
 
