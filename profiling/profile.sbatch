@@ -2,7 +2,7 @@
 #SBATCH --job-name=demo-profile
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=16
 #SBATCH --mem=32G
 #SBATCH --time=01:30:00
 #SBATCH --output=slurm-%x-%j.out
