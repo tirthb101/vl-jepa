@@ -304,7 +304,8 @@ def measure(work: Workload, sampler: GpuSampler, iters: int, seconds: float) -> 
     elapsed = time.perf_counter() - begin
     row["gpu"] = sampler.stop()
     row |= {"model_latency_ms_p50": percentile(latencies, 0.5), "model_latency_ms_p95": percentile(latencies, 0.95),
-            "clips_per_s": len(latencies) * work.batch / elapsed}
+            "clips_per_s": len(latencies) * work.batch / elapsed,
+            "latency_samples_ms": [round(x, 3) for x in latencies]}
     if row["gpu"].get("power_w"):
         row["joules_per_clip"] = row["gpu"]["power_w"] / row["clips_per_s"]
     if work.cuda:
