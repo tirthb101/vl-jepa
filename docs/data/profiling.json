@@ -1,5 +1,5 @@
 {
-  "source": "Slurm jobs 7995 and 7996, one NVIDIA L40S, December 2026",
+  "source": "One NVIDIA L40S",
   "stages": [
     {"stage": "decode_video", "ms": 141.8, "gpu_ms": 0.0, "launches": 0},
     {"stage": "preprocess", "ms": 3.4, "gpu_ms": 0.0, "launches": 0},

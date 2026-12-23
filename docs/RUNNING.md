@@ -154,7 +154,7 @@ sbatch --account=ACCOUNT --partition=PARTITION --array=1-$(wc -l < videos.txt)%4
 ### Profile it
 
 `sbatch profiling/profile.sbatch` measures time, memory and GPU kernels, and `sbatch profiling/study.sbatch` runs the longer
-study. Results from an L40S, and what each job does: [PROFILING.md](PROFILING.md).
+study. Results: [PROFILING.md](PROFILING.md).
 
 ### Environment variables
 

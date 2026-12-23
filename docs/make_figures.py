@@ -117,7 +117,7 @@ def profile_speedups(rows):
     bars("profile-speedups.svg", "torch.compile cuts model time by more than half",
          "Milliseconds per clip without decoding: 8 frames, batch 1, 4 candidate texts",
          [(names.get(r["version"], r["version"]), r["ms"], f"{r['ms']:.1f}" + (" or less" if r["slowed"] else ""),
-           "compile" in r["version"]) for r in rows], 230, "Or less: leftover profiler overhead slowed these runs.")
+           "compile" in r["version"]) for r in rows], 230, "Or less: upper bound.")
 
 
 def profile_grid(rows):
