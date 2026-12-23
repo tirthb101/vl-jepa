@@ -7,8 +7,8 @@
 #SBATCH --time=00:45:00
 #SBATCH --output=slurm-%x-%j.out
 # Nsight Systems on the original and the sped-up model, one after the other on the same GPU.
-# Submit from the project root:   sbatch profiling/nsight.sbatch
-# Another input size:             sbatch profiling/nsight.sbatch --frames 32 --batch 1
+# Submit from the project root:   sbatch slurm/nsight.sbatch
+# Another input size:             sbatch slurm/nsight.sbatch --frames 32 --batch 1
 
 set -uo pipefail
 cd "$SLURM_SUBMIT_DIR"

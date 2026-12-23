@@ -1,10 +1,8 @@
 .venv/
 __pycache__/
 .pytest_cache/
-checkpoints/*
-!checkpoints/.gitkeep
-outputs/*
-!outputs/.gitkeep
+checkpoints/
+outputs/
 examples/*.mp4
 examples/*.jpg
 slurm-*.out

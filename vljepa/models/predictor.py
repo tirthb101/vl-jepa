@@ -13,9 +13,9 @@ from torch import nn
 from transformers import LlamaConfig
 from transformers.models.llama.modeling_llama import LlamaDecoderLayer, LlamaRMSNorm, LlamaRotaryEmbedding
 
-from models.projections import fast_build, load_strict, masked_mean_pool, random_init_
-from utils.checkpoint_manager import CheckpointManager, Provenance
-from utils.debug import trace
+from vljepa.models.projections import fast_build, load_strict, masked_mean_pool, random_init_
+from vljepa.utils.checkpoint_manager import CheckpointManager, Provenance
+from vljepa.utils.debug import trace
 
 
 class Predictor(nn.Module):

@@ -18,7 +18,7 @@ from pathlib import Path
 import torch
 from safetensors import safe_open
 
-from utils.config import Config, resolve_path
+from vljepa.utils.config import Config, resolve_path
 
 COMPONENTS = ("vision_encoder", "query_encoder", "predictor", "text_encoder", "text_decoder")
 

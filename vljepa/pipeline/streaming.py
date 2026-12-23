@@ -9,10 +9,10 @@ from pathlib import Path
 
 import torch
 
-from models.vl_jepa import VLJEPA
-from pipeline.selective_decoding import SelectiveDecoder
-from utils.config import Config
-from utils.preprocessing import FrameTransform, stream_video
+from vljepa.models.vl_jepa import VLJEPA
+from vljepa.pipeline.selective_decoding import SelectiveDecoder
+from vljepa.utils.config import Config
+from vljepa.utils.preprocessing import FrameTransform, stream_video
 
 Readout = Callable[[torch.Tensor], dict]  # one smoothed embedding (D,) -> fields for the output record
 

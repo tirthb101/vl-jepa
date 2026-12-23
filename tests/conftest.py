@@ -13,8 +13,8 @@ import numpy as np
 import pytest
 import torch
 
-from utils.checkpoint_manager import CheckpointManager
-from utils.config import load_config
+from vljepa.utils.checkpoint_manager import CheckpointManager
+from vljepa.utils.config import load_config
 
 VISION = dict(crop_size=32, image_size=32, patch_size=16, tubelet_size=2, frames_per_clip=4, hidden_size=48,
               num_attention_heads=2, num_hidden_layers=2, mlp_ratio=2, pred_hidden_size=24,

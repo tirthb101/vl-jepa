@@ -7,11 +7,11 @@
 #SBATCH --time=04:00:00
 #SBATCH --array=1-5%1
 #SBATCH --output=slurm-%x-%A-%a.out
-# Submit from the project root:   sbatch profiling/study.sbatch
+# Submit from the project root:   sbatch slurm/study.sbatch
 # Five separate tasks, one GPU at a time, all writing to outputs/study-<jobid>/:
 #   1 fixes, 2 grid, 3-5 repeats. If one fails, the others still run.
-# Only some:                      sbatch --array=1 profiling/study.sbatch
-# Two GPUs at once:               sbatch --array=1-5%2 profiling/study.sbatch
+# Only some:                      sbatch --array=1 slurm/study.sbatch
+# Two GPUs at once:               sbatch --array=1-5%2 slurm/study.sbatch
 
 set -uo pipefail
 cd "$SLURM_SUBMIT_DIR"

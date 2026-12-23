@@ -32,10 +32,10 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 import torch
 
-from models.projections import normalize
-from pipeline.inference import InferencePipeline
-from utils.config import load_config
-from utils.preprocessing import read_video
+from vljepa.models.projections import normalize
+from vljepa.pipeline.inference import InferencePipeline
+from vljepa.utils.config import load_config
+from vljepa.utils.preprocessing import read_video
 
 TEXTS = ["playing guitar", "playing basketball", "cooking", "a train arriving"]
 STAGES = ["decode_video", "preprocess", "copy_to_gpu", "x_encoder", "query_embed", "predictor", "y_encoder", "rank"]

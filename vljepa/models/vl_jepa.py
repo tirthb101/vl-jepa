@@ -7,16 +7,16 @@ import time
 
 import torch
 
-from models.predictor import Predictor
-from models.projections import normalize
-from models.query_encoder import QueryEncoder
-from models.text_decoder import PrefixDecoder, TextDecoder
-from models.text_encoder import TextEncoder
-from models.vision_encoder import VisionEncoder
-from utils.checkpoint_manager import CheckpointManager
-from utils.config import Config
-from utils.debug import trace
-from utils.device_manager import DeviceManager
+from vljepa.models.predictor import Predictor
+from vljepa.models.projections import normalize
+from vljepa.models.query_encoder import QueryEncoder
+from vljepa.models.text_decoder import PrefixDecoder, TextDecoder
+from vljepa.models.text_encoder import TextEncoder
+from vljepa.models.vision_encoder import VisionEncoder
+from vljepa.utils.checkpoint_manager import CheckpointManager
+from vljepa.utils.config import Config
+from vljepa.utils.debug import trace
+from vljepa.utils.device_manager import DeviceManager
 
 log = logging.getLogger("vljepa")
 

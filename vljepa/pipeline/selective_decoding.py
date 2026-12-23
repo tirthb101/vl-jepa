@@ -15,8 +15,8 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from models.projections import normalize
-from utils.config import Config
+from vljepa.models.projections import normalize
+from vljepa.utils.config import Config
 
 
 class TemporalSmoother:

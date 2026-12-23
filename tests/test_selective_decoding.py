@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from pipeline.selective_decoding import SelectiveDecoder, TemporalSmoother, ward_segments
+from vljepa.pipeline.selective_decoding import SelectiveDecoder, TemporalSmoother, ward_segments
 
 
 def stream(*lengths, dim=16, noise=0.02):

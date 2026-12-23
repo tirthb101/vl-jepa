@@ -8,12 +8,12 @@ import torch
 from PIL import Image
 
 import main
-from pipeline.inference import InferencePipeline
-from pipeline.validation import run_validation
-from utils.checkpoint_manager import TASK_COMPONENTS, MissingWeightsError
-from utils.config import load_config
-from utils.device_manager import DeviceManager, GpuMemoryError
-from utils.preprocessing import FrameTransform, read_image, read_video, stream_video
+from vljepa.pipeline.inference import InferencePipeline
+from vljepa.pipeline.validation import run_validation
+from vljepa.utils.checkpoint_manager import TASK_COMPONENTS, MissingWeightsError
+from vljepa.utils.config import load_config
+from vljepa.utils.device_manager import DeviceManager, GpuMemoryError
+from vljepa.utils.preprocessing import FrameTransform, read_image, read_video, stream_video
 
 
 @pytest.fixture

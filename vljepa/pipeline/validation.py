@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import torch
 
-from models.predictor import Predictor
-from utils.checkpoint_manager import COMPONENTS
+from vljepa.models.predictor import Predictor
+from vljepa.utils.checkpoint_manager import COMPONENTS
 
 
 def run_validation(pipe, media: dict) -> dict:

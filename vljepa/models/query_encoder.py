@@ -5,10 +5,10 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from models.projections import fast_build, load_strict, random_init_
-from utils.checkpoint_manager import CheckpointManager, Provenance
-from utils.debug import trace
-from utils.tokenization import Tokenizer
+from vljepa.models.projections import fast_build, load_strict, random_init_
+from vljepa.utils.checkpoint_manager import CheckpointManager, Provenance
+from vljepa.utils.debug import trace
+from vljepa.utils.tokenization import Tokenizer
 
 
 class QueryEncoder(nn.Module):

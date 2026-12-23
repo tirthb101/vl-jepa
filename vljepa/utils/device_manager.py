@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import torch
 from torch import nn
 
-from utils.config import Config
+from vljepa.utils.config import Config
 
 log = logging.getLogger("vljepa")
 

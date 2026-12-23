@@ -17,10 +17,10 @@ import torch
 from torch import nn
 from transformers import LlamaConfig, LlamaForCausalLM
 
-from models.projections import load_strict, random_init_
-from utils.checkpoint_manager import CheckpointManager
-from utils.debug import trace
-from utils.tokenization import Tokenizer
+from vljepa.models.projections import load_strict, random_init_
+from vljepa.utils.checkpoint_manager import CheckpointManager
+from vljepa.utils.debug import trace
+from vljepa.utils.tokenization import Tokenizer
 
 
 class TextDecoder(nn.Module, ABC):

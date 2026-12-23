@@ -5,11 +5,11 @@ import gc
 import pytest
 import torch
 
-from pipeline.inference import InferencePipeline
-from pipeline.validation import run_validation
+from vljepa.pipeline.inference import InferencePipeline
+from vljepa.pipeline.validation import run_validation
 from tests.conftest import REAL
-from utils.checkpoint_manager import COMPONENTS
-from utils.config import PROJECT_ROOT, load_config
+from vljepa.utils.checkpoint_manager import COMPONENTS
+from vljepa.utils.config import PROJECT_ROOT, load_config
 
 pytestmark = [pytest.mark.weights, pytest.mark.gpu]
 CLIPS = {n: PROJECT_ROOT / "examples" / f"{n}.mp4" for n in ("guitar", "basketball", "cooking", "train")}
@@ -50,7 +50,7 @@ def test_vision_encoder_matches_stock_transformers(pipe):
 
 
 def test_half_precision_predictor_matches_float32(pipe):
-    from models.predictor import Predictor
+    from vljepa.models.predictor import Predictor
     tokens = torch.randn(1, 64, 1024, generator=torch.Generator().manual_seed(0)) * 2
     half = pipe.model.predict(tokens, ["Describe the video."])
     full = Predictor.load(pipe.checkpoints, torch.float32, "sdpa").cuda()
@@ -84,7 +84,7 @@ def test_runs_with_networking_disabled(monkeypatch, tmp_path, clip):
 
 
 def test_memory_limit_gives_an_actionable_error():
-    from utils.device_manager import GpuMemoryError
+    from vljepa.utils.device_manager import GpuMemoryError
     p = InferencePipeline(load_config("configs/local.yaml", ["hardware.gpu_memory_limit_gib=0.3"]))
     try:
         with pytest.raises(GpuMemoryError, match="--num-frames"):

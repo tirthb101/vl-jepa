@@ -27,7 +27,7 @@ import torch
 
 from profile_run import (Annotator, GpuSampler, Workload, busy_us, environment, kernels_from_trace,
                          measure, percentile, write_csv)  # also puts the project root on sys.path
-from utils.preprocessing import read_video
+from vljepa.utils.preprocessing import read_video
 
 NETWORKS = ["x_encoder", "predictor", "y_encoder"]
 

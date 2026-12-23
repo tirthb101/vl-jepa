@@ -1,7 +1,7 @@
 # Slurm profile: one data-center GPU. Set the VLJEPA_* variables in the sbatch script or your shell.
 # Relative paths resolve against the project root. ${VAR:-default} is expanded from the environment.
 
-run_mode: pretrained          # pretrained | architecture  (see README, "Two run modes")
+run_mode: pretrained          # pretrained | architecture  (see docs/WEIGHTS.md)
 
 paths:
   checkpoint_dir: ${VLJEPA_CHECKPOINT_DIR:-checkpoints}

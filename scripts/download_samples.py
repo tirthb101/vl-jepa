@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 
-from utils.config import PROJECT_ROOT
-from utils.preprocessing import stream_video
+from vljepa.utils.config import PROJECT_ROOT
+from vljepa.utils.preprocessing import stream_video
 
 BASE = "https://upload.wikimedia.org/wikipedia/commons/"
 CLIPS = {

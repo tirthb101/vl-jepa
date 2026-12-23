@@ -15,11 +15,11 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")  # inference only reads local files
 import torch
 from safetensors.torch import save_file
 
-from pipeline.inference import InferencePipeline
-from pipeline.validation import run_validation
-from utils.checkpoint_manager import COMPONENTS, TASK_COMPONENTS, MissingWeightsError
-from utils.config import load_config, resolve_path
-from utils.device_manager import GpuMemoryError
+from vljepa.pipeline.inference import InferencePipeline
+from vljepa.pipeline.validation import run_validation
+from vljepa.utils.checkpoint_manager import COMPONENTS, TASK_COMPONENTS, MissingWeightsError
+from vljepa.utils.config import load_config, resolve_path
+from vljepa.utils.device_manager import GpuMemoryError
 
 MODES = ["status", "validate", "image-features", "video-features", "embed", "caption", "vqa", "classify",
          "retrieve", "streaming"]

@@ -22,7 +22,7 @@ from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 from huggingface_hub.errors import GatedRepoError
 from safetensors.torch import save_file
 
-from utils.config import load_config, resolve_path
+from vljepa.utils.config import load_config, resolve_path
 
 VISION_REVISION = "b3c1679b7c34d3255ef3547f27c7b226aefab26f"
 TOKENIZER_FILES = ["tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "added_tokens.json"]

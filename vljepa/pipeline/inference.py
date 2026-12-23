@@ -9,13 +9,13 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file, save_file
 
-from models.vl_jepa import VLJEPA
-from pipeline.selective_decoding import ward_segments
-from pipeline.streaming import run_stream
-from utils.checkpoint_manager import TASK_COMPONENTS, CheckpointManager
-from utils.config import Config, resolve_path
-from utils.device_manager import DeviceManager
-from utils.preprocessing import FrameTransform, find_videos, read_image, read_video
+from vljepa.models.vl_jepa import VLJEPA
+from vljepa.pipeline.selective_decoding import ward_segments
+from vljepa.pipeline.streaming import run_stream
+from vljepa.utils.checkpoint_manager import TASK_COMPONENTS, CheckpointManager
+from vljepa.utils.config import Config, resolve_path
+from vljepa.utils.device_manager import DeviceManager
+from vljepa.utils.preprocessing import FrameTransform, find_videos, read_image, read_video
 
 log = logging.getLogger("vljepa")
 

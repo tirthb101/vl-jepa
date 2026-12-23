@@ -6,8 +6,8 @@
 #SBATCH --mem=32G
 #SBATCH --time=01:30:00
 #SBATCH --output=slurm-%x-%j.out
-# Submit from the project root:   sbatch profiling/profile.sbatch
-# Only some parts:                sbatch --export=ALL,PARTS="sweep trace" profiling/profile.sbatch
+# Submit from the project root:   sbatch slurm/profile.sbatch
+# Only some parts:                sbatch --export=ALL,PARTS="sweep trace" slurm/profile.sbatch
 # A part that fails is reported and the rest still runs.
 
 set -uo pipefail

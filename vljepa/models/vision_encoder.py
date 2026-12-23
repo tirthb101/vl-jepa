@@ -8,8 +8,8 @@ import torch
 from torch import nn
 from transformers import VJEPA2Config, VJEPA2Model
 
-from utils.checkpoint_manager import CheckpointManager, Provenance
-from utils.debug import trace
+from vljepa.utils.checkpoint_manager import CheckpointManager, Provenance
+from vljepa.utils.debug import trace
 
 
 def _rotate(attention: nn.Module, qk: torch.Tensor, positions: list) -> torch.Tensor:

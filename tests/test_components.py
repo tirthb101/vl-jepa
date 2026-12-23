@@ -4,13 +4,13 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from models.predictor import Predictor
-from models.projections import masked_mean_pool, normalize
-from models.query_encoder import QueryEncoder
-from models.text_decoder import PrefixDecoder
-from models.text_encoder import TextEncoder
-from models.vision_encoder import VisionEncoder
-from utils.checkpoint_manager import Provenance
+from vljepa.models.predictor import Predictor
+from vljepa.models.projections import masked_mean_pool, normalize
+from vljepa.models.query_encoder import QueryEncoder
+from vljepa.models.text_decoder import PrefixDecoder
+from vljepa.models.text_encoder import TextEncoder
+from vljepa.models.vision_encoder import VisionEncoder
+from vljepa.utils.checkpoint_manager import Provenance
 
 F32 = torch.float32
 
