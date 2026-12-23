@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import torch
 from torch import nn
 from transformers import VJEPA2Config, VJEPA2Model
@@ -10,12 +12,60 @@ from utils.checkpoint_manager import CheckpointManager, Provenance
 from utils.debug import trace
 
 
+def _rotate(attention: nn.Module, qk: torch.Tensor, positions: list) -> torch.Tensor:
+    """Rotate queries or keys by the ready-made (sin, cos) tables for time, height and width."""
+    parts, start = [], 0
+    for (sin, cos), dim in zip(positions, (attention.d_dim, attention.h_dim, attention.w_dim)):
+        part = qk[..., start : start + dim]
+        start += dim
+        even, odd = part.unflatten(-1, (-1, 2)).unbind(-1)
+        parts.append(part * cos + torch.stack((-odd, even), dim=-1).flatten(-2) * sin)
+    return torch.cat([*parts, qk[..., start:]], dim=-1)
+
+
 class VisionEncoder(nn.Module):
     def __init__(self, encoder: nn.Module, config: VJEPA2Config):
         super().__init__()
         self.encoder = encoder
         self.config = config
         self.requires_grad_(False).eval()
+        self._positions: dict = {}  # (tokens, dtype, device) -> sin/cos tables for time, height and width
+        self.share_positions(True)
+
+    def share_positions(self, enabled: bool) -> None:
+        """Compute the rotary position tables once and use them in every layer and call.
+
+        transformers computes the same tables again for the queries and the keys of every layer, which launches
+        hundreds of small GPU kernels per clip. The output is identical. False restores that behaviour.
+        """
+        for layer in self.encoder.layer:
+            attention = layer.attention
+            if enabled:
+                attention.get_position_ids = self._shared_positions
+                attention.apply_rotary_embeddings = partial(_rotate, attention)
+            else:  # uncover the class's own methods
+                attention.__dict__.pop("get_position_ids", None)
+                attention.__dict__.pop("apply_rotary_embeddings", None)
+
+    def _build_positions(self, tokens: int, dtype: torch.dtype, device: torch.device) -> None:
+        """Runs before the encoder, never inside it: compiled code must not own these tables."""
+        if (tokens, dtype, device) in self._positions:
+            return
+        attention = self.encoder.layer[0].attention
+        ids = type(attention).get_position_ids(attention, torch.empty(1, tokens, device=device))
+        tables = []
+        for position, dim in zip(ids, (attention.d_dim, attention.h_dim, attention.w_dim)):
+            # Same steps in the same precision as transformers' rotate_queries_or_keys.
+            omega = torch.arange(dim // 2, dtype=dtype, device=device)
+            omega /= dim / 2.0
+            angle = position.unsqueeze(-1) * (1.0 / 10000**omega)
+            tables.append((angle.sin().repeat(1, 1, 1, 2), angle.cos().repeat(1, 1, 1, 2)))
+        self._positions[tokens, dtype, device] = tables
+
+    def _shared_positions(self, x: torch.Tensor, masks: torch.Tensor | None = None) -> list:
+        if masks is not None:
+            raise NotImplementedError("shared positions cover the full, unmasked sequence only")
+        return self._positions[x.shape[1], x.dtype, x.device]
 
     @classmethod
     def load(cls, ckpt: CheckpointManager, dtype: torch.dtype, attention: str, seed: int = 0) -> "VisionEncoder":
@@ -45,5 +95,7 @@ class VisionEncoder(nn.Module):
             raise ValueError(f"expected (B, T, 3, H, W) with T a multiple of {self.tubelet_size}, "
                              f"got {tuple(pixels.shape)}")
         trace("x_encoder.input_pixels", pixels)
-        tokens = self.encoder(pixel_values_videos=pixels.to(next(self.parameters()).dtype)).last_hidden_state
+        weight = next(self.parameters())
+        self._build_positions(self.num_tokens(pixels.shape[1], pixels.shape[-1]), weight.dtype, weight.device)
+        tokens = self.encoder(pixel_values_videos=pixels.to(weight.dtype)).last_hidden_state
         return trace("x_encoder.visual_tokens", tokens)

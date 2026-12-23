@@ -35,6 +35,18 @@ def test_vision_encoder_keeps_every_token(ckpt):
     assert not any("predictor" in n for n, _ in enc.named_parameters())
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16, torch.float16])
+@pytest.mark.parametrize("attention", ["sdpa", "eager"])
+def test_shared_positions_do_not_change_the_output(ckpt, dtype, attention):
+    enc = VisionEncoder.load(ckpt, dtype, attention)
+    for frames, size in ((4, 32), (2, 32), (8, 32), (4, 32)):
+        pixels = torch.randn(2, frames, 3, size, size)
+        enc.share_positions(True)
+        shared = enc(pixels)
+        enc.share_positions(False)
+        assert torch.equal(shared, enc(pixels))
+
+
 def test_vision_encoder_rejects_odd_frame_count(ckpt):
     with pytest.raises(ValueError, match="multiple of 2"):
         VisionEncoder.load(ckpt, F32, "sdpa")(torch.randn(1, 3, 3, 32, 32))

@@ -124,50 +124,14 @@ def cmd_grid(args) -> None:
 
 # --- fixes -------------------------------------------------------------------------------------------
 def cache_positions(work: Workload) -> None:
-    """Compute V-JEPA 2's rotary sin/cos tables once. transformers rebuilds the same ones in every layer.
+    """Compute V-JEPA 2's rotary sin/cos tables once. transformers rebuilds the same ones in every layer."""
+    work.model.component("vision_encoder").share_positions(True)
 
-    The tables are built before the encoder runs, never inside it. Built inside compiled code they would be
-    an output of a CUDA graph, whose memory the next step overwrites.
-    """
-    tables: dict = {}
 
-    def table(pos, dim, dtype, device):
-        omega = torch.arange(dim // 2, dtype=dtype, device=device)
-        omega /= dim / 2.0
-        angle = pos.unsqueeze(-1) * (1.0 / 10000**omega)
-        return angle.sin().repeat(1, 1, 1, 2), angle.cos().repeat(1, 1, 1, 2)
-
-    encoder = work.model.component("vision_encoder")
-    first = encoder.encoder.layer[0].attention
-    positions_of, dims = first.get_position_ids, (first.d_dim, first.h_dim, first.w_dim)
-
-    def build_tables(module, inputs):
-        pixels, weight = inputs[0], next(module.parameters())
-        key = (module.num_tokens(pixels.shape[1], pixels.shape[-1]), weight.dtype)
-        if key not in tables:
-            positions = positions_of(torch.empty(1, key[0], device=weight.device))
-            tables[key] = [table(p, d, weight.dtype, weight.device) for p, d in zip(positions, dims)]
-
-    def patch(attn):
-        def get_position_ids(x, masks=None):
-            if masks is not None:
-                raise NotImplementedError("cached positions cover the full, unmasked sequence only")
-            return tables[x.shape[1], x.dtype]
-
-        def apply_rotary_embeddings(qk, positions):
-            parts, start = [], 0
-            for (sin, cos), dim in zip(positions, dims):
-                part = qk[..., start : start + dim]
-                start += dim
-                even, odd = part.unflatten(-1, (-1, 2)).unbind(-1)
-                parts.append(part * cos + torch.stack((-odd, even), dim=-1).flatten(-2) * sin)
-            return torch.cat([*parts, qk[..., start:]], dim=-1)
-
-        attn.get_position_ids, attn.apply_rotary_embeddings = get_position_ids, apply_rotary_embeddings
-
-    encoder.register_forward_pre_hook(build_tables)
-    for layer in encoder.encoder.layer:
-        patch(layer.attention)
+def as_first_measured(work: Workload) -> Workload:
+    """Undo speedups that are now part of the model, so that every variant starts from the same baseline."""
+    work.model.component("vision_encoder").share_positions(False)
+    return work
 
 
 def cache_texts(work: Workload) -> None:
@@ -293,7 +257,7 @@ def cmd_fixes(args) -> None:
         return row
 
     # The scores of the code as shipped, to check that no change alters the answers.
-    work, reference = Workload(args), {}
+    work, reference = as_first_measured(Workload(args)), {}
     for frames, batch in shapes:
         work.set_shape(frames, batch, 4)
         reference[frames, batch] = work.step(Annotator(work.cuda)).float()
@@ -301,13 +265,13 @@ def cmd_fixes(args) -> None:
     for repeat in range(args.rounds):
         cases = [(v, *s) for v in args.variants for s in shapes]
         for variant, frames, batch in order.sample(cases, len(cases)):
-            work = Workload(args)  # fresh, so that no change or compiled code carries over
+            work = as_first_measured(Workload(args))  # fresh, so that no change or compiled code carries over
             attempt({"kind": "model", "round": repeat, "variant": variant, "frames": frames, "batch": batch},
                     results, sampler, lambda: run(work, variant, frames, batch, reference))
             release(work)
     # Kernels are counted after all timing: once PyTorch's profiler has run, every later launch in the process is slower.
     for variant, frames, batch in [(v, *s) for v in args.variants for s in shapes] if work.cuda else []:
-        work, label = Workload(args), {"kind": "kernels", "variant": variant, "frames": frames, "batch": batch}
+        work, label = as_first_measured(Workload(args)), {"kind": "kernels", "variant": variant, "frames": frames, "batch": batch}
         try:
             prepare(work, variant, frames, batch)
             for _ in range(4):
