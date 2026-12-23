@@ -1,10 +1,14 @@
 """Nsight Systems traces of the original and the sped-up model. Run through nsight.sbatch, from the project root.
 
     python profiling/nsight.py loop   --run NAME --out DIR   repeat one version of the model, to run alone or under nsys
-    python profiling/nsight.py report --out DIR              compare the traces in DIR: nsight.md, stages.csv, kernels.csv
+    python profiling/nsight.py check  --run NAME --out DIR   is the detailed trace complete?
+    python profiling/nsight.py report --out DIR              compare the traces in DIR: nsight.md and CSV files
 
 The original is the code as first measured. The sped-up version has the position tables computed once, the candidate
 texts cached, and torch.compile with CUDA graphs. Video decoding is left out.
+
+Each version is also recorded with --detailed, for looking at in Nsight: labels for single layers, video decoding, system
+calls and memory use. That slows the program down, so all results come from the light traces and the runs without Nsight.
 """
 
 from __future__ import annotations
@@ -18,10 +22,12 @@ import statistics
 import sys
 import time
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
-from common import GPU_STAGES, Annotator, Workload, busy_us, environment, table, write_csv
+import torch
+
+from common import GPU_STAGES, Annotator, Workload, busy_us, environment, table, transformer_layers, write_csv
 from study import VARIANTS, as_first_measured
 
 ORIGINAL, FAST = "as shipped", "all three, with CUDA graphs"
@@ -35,6 +41,30 @@ KINDS = ["matrix multiply", "attention", "convolution", "fused by torch.compile"
 
 
 # --- target for nsys ---------------------------------------------------------------------------------
+def label_layers(work: Workload, ann: Annotator, version: str) -> None:
+    """Name single layers in the trace without changing what runs. Call it after the warm-up, when all is compiled.
+
+    Hooks would become part of the compiled code, so in the sped-up model the labels go around it. That reaches the
+    predictor, whose layers are compiled one by one. The vision encoder is a single CUDA graph, which the CPU starts with
+    one call, so there is no moment at which to label its layers. layers.csv has their times instead.
+    """
+    if version == ORIGINAL:
+        ann.hook_layers(work.model)
+        return
+
+    def labelled(compiled, name):
+        def call(*args, **kwargs):
+            ann.push(name)
+            try:
+                return compiled(*args, **kwargs)
+            finally:
+                ann.pop()
+        return call
+
+    for i, layer in enumerate(transformer_layers(work.model)["predictor"]):
+        layer._compiled_call_impl = labelled(layer._compiled_call_impl, f"predictor.layer.{i:02d}")
+
+
 def cmd_loop(args) -> None:
     version = RUNS[args.run][0]
     work = as_first_measured(Workload(args, frames=args.frames, batch=args.batch))
@@ -42,16 +72,22 @@ def cmd_loop(args) -> None:
         change(work)
     for _ in range(10):  # compiles, then records the CUDA graphs; the later steps replay them
         work.step(Annotator(work.cuda), decode=False)
-    # Stages only: hooks on single layers would split the compiled code.
     ann, times = Annotator(work.cuda, nvtx=True), []
+    if args.detailed:
+        label_layers(work, ann, version)
+    work.sync()
+    if work.cuda:
+        torch.cuda.profiler.start()  # the detailed traces begin here; nsys ignores this for the light ones
     for i in range(args.iters):
         work.sync()
         start = time.perf_counter()
         ann.push(f"step.{i}")
-        work.step(ann, decode=False)  # ends with a copy to the CPU, which waits for the GPU
+        work.step(ann, decode=args.detailed)  # ends with a copy to the CPU, which waits for the GPU
         ann.pop()
         times.append((time.perf_counter() - start) * 1e3)
-    name = f"{args.run}-alone" if args.alone else args.run
+    if work.cuda:
+        torch.cuda.profiler.stop()
+    name = args.run + ("-alone" if args.alone else "-detailed" if args.detailed else "")
     (args.out / f"{name}.json").write_text(json.dumps(
         {"version": version, "frames": args.frames, "batch": args.batch, "step_ms": times,
          "environment": environment(args)}, indent=1))
@@ -92,7 +128,7 @@ def read_trace(path: Path) -> list[dict]:
 
     step_starts, stage_starts = [s[0] for s in steps], [s[0] for s in stages]
     out = [{"ops": [], "launches": []} for _ in steps]
-    owner = {}
+    owner, launched, seen = {}, {}, set()
     for start, end, correlation, name in db.execute(
             "select r.start, r.end, r.correlationId, s.value from CUPTI_ACTIVITY_KIND_RUNTIME r "
             "join StringIds s on s.id = r.nameId where s.value like '%Launch%' or s.value like '%Memcpy%' "
@@ -103,6 +139,7 @@ def read_trace(path: Path) -> list[dict]:
         j = find(stage_starts, stages, start)
         owner[correlation] = (i, stages[j][2] if j is not None else "other")
         if "Launch" in name:
+            launched[correlation] = name.startswith("cudaGraph")
             out[i]["launches"].append({"stage": owner[correlation][1], "us": (end - start) / 1e3})
 
     def add(query, describe):
@@ -110,8 +147,10 @@ def read_trace(path: Path) -> list[dict]:
             if correlation in owner:
                 i, stage = owner[correlation]
                 name, group = describe(extra)
+                if group != "copies and fills":  # a CUDA graph can show its copies without its kernels
+                    seen.add(correlation)
                 out[i]["ops"].append({"stage": stage, "name": name, "kind": group, "ts": start / 1e3,
-                                      "us": (end - start) / 1e3})
+                                      "us": (end - start) / 1e3, "graph": launched.get(correlation, False)})
 
     if "CUPTI_ACTIVITY_KIND_KERNEL" in tables:
         add("select k.start, k.end, k.correlationId, s.value from CUPTI_ACTIVITY_KIND_KERNEL k "
@@ -126,6 +165,8 @@ def read_trace(path: Path) -> list[dict]:
     db.close()
     if not all(s["ops"] for s in out):
         raise ValueError("steps without GPU work in the trace")
+    if missing := len(launched.keys() - seen):
+        raise ValueError(f"{missing} of {len(launched)} launches have no kernels in the trace")
     return out
 
 
@@ -146,6 +187,76 @@ def summary(steps: list[dict], stage: str | None = None) -> dict:
     middle = {k: statistics.median(r[k] for r in rows) for k in rows[0]}
     counts = ("launch calls", "kernels", "graphs", "copies")
     return {k: round(v) if k in counts else float(v) for k, v in middle.items()}
+
+
+def layers_by_order(steps: list[dict], run: str) -> list[dict]:
+    """GPU time of every layer of the sped-up model, from the order of the kernels inside the CUDA graphs.
+
+    A layer has one attention kernel and 4 matrix multiplies around it (query, key, value, output), then those of its
+    MLP. The additions and norms that torch.compile fused between two parts are counted with the part that follows.
+    """
+    out = []
+    for stage in ("x_encoder", "predictor"):
+        times, counts = defaultdict(list), defaultdict(list)
+        for step in steps:
+            ops = sorted((o for o in step["ops"] if o["graph"] and o["stage"] == stage and o["kind"] != "copies and fills"),
+                         key=lambda o: o["ts"])
+            multiplies = [o["kind"] == "matrix multiply" and "splitKreduce" not in o["name"] for o in ops]
+            layers = sum(o["kind"] == "attention" for o in ops)
+            if not layers or sum(multiplies) % layers:
+                return []  # not the structure described above
+            per_layer, done, part = sum(multiplies) // layers, 0, Counter()
+            number = Counter()
+            for o, multiply in zip(ops, multiplies):
+                layer, position = divmod(done, per_layer)
+                key = ("after", "") if layer == layers else (f"{layer:02d}", "attention" if position < 4 else "mlp")
+                part[key] += o["us"]
+                number[key] += 1
+                done += multiply
+            for key in part:
+                times[key].append(part[key])
+                counts[key].append(number[key])
+        out += [{"trace": run, "stage": stage, "layer": layer, "part": part, "kernels": round(statistics.median(counts[layer, part])),
+                 "gpu_us": round(statistics.median(us), 2)} for (layer, part), us in times.items()]
+    return out
+
+
+def content(steps: list[dict]) -> Counter:
+    """What one step runs on the GPU: how often each kernel, copy or graph appears in each stage."""
+    counts = Counter((o["stage"], o["name"]) for step in steps for o in step["ops"])
+    return Counter({key: n / len(steps) for key, n in counts.items()})
+
+
+def compare_detailed(out: Path, traces: dict) -> str | None:
+    """Do the detailed traces show the same GPU work as the light ones, and how much slower are they?"""
+    rows = []
+    for run in traces:
+        path = out / f"{run}-detailed.sqlite"
+        if not path.exists():
+            continue
+        try:
+            detailed = read_trace(path)
+        except (sqlite3.Error, ValueError) as e:
+            rows.append([run, f"unusable: {e}"] + [None] * 4)
+            continue
+        light, full = content(traces[run]), content(detailed)
+        differ = [key for key in light.keys() | full.keys() if light[key] != full[key]]
+        a, b = summary(traces[run]), summary(detailed)
+        rows.append([run, "the same" if not differ else f"{len(differ)} of {len(light.keys() | full.keys())} names differ",
+                     a["span ms"], b["span ms"], a["busy ms"], b["busy ms"]])
+    if not rows:
+        return None
+    return "## Detailed traces\n\n" + table(
+        ["trace", "GPU work per step", "light: span ms", "detailed: span ms", "light: busy ms", "detailed: busy ms"], rows) \
+        + "\n\nThe detailed traces are for looking at. No number outside this table comes from them."
+
+
+def cmd_check(args) -> None:
+    try:
+        steps = read_trace(args.out / f"{args.run}-detailed.sqlite")
+    except (sqlite3.Error, ValueError) as e:
+        raise SystemExit(f"incomplete trace: {e}")
+    print(f"{args.run}-detailed: complete, {summary(steps)['kernels']} kernels per step", flush=True)
 
 
 def cmd_report(args) -> None:
@@ -202,6 +313,18 @@ def cmd_report(args) -> None:
     kernels.sort(key=lambda r: (list(RUNS).index(r["trace"]), -r["us_per_step"]))
     write_csv(args.out / "kernels.csv", kernels)
 
+    if layers := layers_by_order(traces["fast-kernels"], "fast-kernels") if "fast-kernels" in traces else []:
+        write_csv(args.out / "layers.csv", layers)
+        by_part = defaultdict(list)
+        for row in layers:
+            if row["part"]:
+                by_part[row["stage"], row["part"]].append(row["gpu_us"])
+        parts.append("## Layers of the sped-up model\n\n" + table(
+            ["stage", "part", "layers", "median us", "shortest us", "longest us"],
+            [[*key, len(us), statistics.median(us), min(us), max(us)] for key, us in by_part.items()]) + "\n\n"
+            "GPU time per layer, worked out from the order of the kernels. Every layer is in layers.csv. The first "
+            "layer of the X-Encoder also holds the patch embedding.")
+
     compared = [run for run in ("original", "fast-kernels") if run in traces]
     rows = []
     for group in KINDS:
@@ -223,6 +346,8 @@ def cmd_report(args) -> None:
     if whole.get("fast-kernels", {}).get("graphs"):
         parts.append("Warning: nsys traced CUDA graphs as whole blocks in the trace that should show every kernel, so "
                      "the sped-up kernel counts above are incomplete.")
+    if detailed := compare_detailed(args.out, traces):
+        parts.append(detailed)
     text = "\n\n".join(parts) + "\n"
     (args.out / "nsight.md").write_text(text)
     print(text)
@@ -230,10 +355,11 @@ def cmd_report(args) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["loop", "report"])
+    p.add_argument("command", choices=["loop", "check", "report"])
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--run", choices=list(RUNS), default="original", help="loop: which trace this is")
+    p.add_argument("--run", choices=list(RUNS), default="original", help="loop, check: which trace this is")
     p.add_argument("--alone", action="store_true", help="loop: not under nsys, for the true time")
+    p.add_argument("--detailed", action="store_true", help="loop: label the layers and decode the video, for looking at")
     p.add_argument("--config", default="configs/cluster.yaml")
     p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
     p.add_argument("--video", default="examples/sample.mp4")
@@ -244,7 +370,7 @@ def main() -> None:
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(format="%(message)s", stream=sys.stderr, level=logging.WARNING)
-    {"loop": cmd_loop, "report": cmd_report}[args.command](args)
+    {"loop": cmd_loop, "check": cmd_check, "report": cmd_report}[args.command](args)
 
 
 if __name__ == "__main__":

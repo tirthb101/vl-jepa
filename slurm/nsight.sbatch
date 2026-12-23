@@ -4,9 +4,10 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=32G
-#SBATCH --time=00:45:00
+#SBATCH --time=01:15:00
 #SBATCH --output=slurm-%x-%j.out
 # Nsight Systems on the original and the sped-up model, one after the other on the same GPU.
+# Writes light traces, which the results come from, and detailed ones (NAME-detailed.nsys-rep) for looking at.
 # Submit from the project root:   sbatch slurm/nsight.sbatch
 # Another input size:             sbatch slurm/nsight.sbatch --frames 32 --batch 1
 
@@ -41,12 +42,28 @@ trace() {  # name, how to trace CUDA graphs (graph: as one block, node: every ke
         $PY profiling/nsight.py loop --run "$1" --out "$OUT" "${@:3}" || FAILED="$FAILED $1"
     nsys export --type=sqlite -f true -o "$OUT/$1.sqlite" "$OUT/$1.nsys-rep" || FAILED="$FAILED $1-export"
 }
+detailed() {  # like trace, with layer labels, system calls, memory use and video decoding, and only the measured steps
+    local RANGE
+    for RANGE in "--capture-range=cudaProfilerApi --capture-range-end=stop" ""; do
+        echo; echo "=== $1, detailed  $(date +%T)"
+        nsys profile --trace=cuda,nvtx,osrt --cuda-memory-usage=true --cuda-graph-trace="$2" --wait=primary $RANGE \
+            -f true -o "$OUT/$1-detailed" \
+            $PY profiling/nsight.py loop --run "$1" --detailed --iters 10 --out "$OUT" "${@:3}"
+        nsys export --type=sqlite -f true -o "$OUT/$1-detailed.sqlite" "$OUT/$1-detailed.nsys-rep"
+        $PY profiling/nsight.py check --run "$1" --out "$OUT" && return
+        [ -n "$RANGE" ] && echo "Recording again from the start of the program."
+    done
+    FAILED="$FAILED $1-detailed"
+}
 
 alone original "$@"
 alone fast-graphs "$@"
 trace original graph "$@"
 trace fast-graphs graph "$@"
 trace fast-kernels node "$@"
+detailed original graph "$@"
+detailed fast-graphs graph "$@"
+detailed fast-kernels node "$@"
 
 echo; echo "=== report"
 $PY profiling/nsight.py report --out "$OUT" || FAILED="$FAILED report"

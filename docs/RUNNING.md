@@ -157,7 +157,7 @@ sbatch --account=ACCOUNT --partition=PARTITION --array=1-$(wc -l < videos.txt)%4
 |---|---|---|
 | `sbatch slurm/profile.sbatch` | time, memory and power per stage; every GPU kernel; an Nsight Systems timeline | `outputs/profile-JOBID/report.md` |
 | `sbatch slurm/study.sbatch` | clip length, batch size and precision; each speedup alone and combined; repeats | `outputs/study-JOBID/study.md` |
-| `sbatch slurm/nsight.sbatch` | the original against the fastest version, traced with Nsight Systems | `outputs/nsight-JOBID/nsight.md` |
+| `sbatch slurm/nsight.sbatch` | the original against the fastest version, traced with Nsight Systems; `*-detailed.nsys-rep` adds layer labels, for viewing only | `outputs/nsight-JOBID/nsight.md` |
 
 These three ask for `--partition=gpu`; give another `--partition` on the command line if yours has a different name. Results:
 [PROFILING.md](PROFILING.md).
