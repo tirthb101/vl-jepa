@@ -1,16 +1,16 @@
-"""Regenerate docs/images/*.svg. The profiling charts read docs/data/profiling.json. The streaming chart needs the JSON
+"""Regenerate docs/images/*.svg. The profiling charts read docs/figures/profiling.json. The streaming chart needs the JSON
 of a real run:
 
     uv run python main.py --mode streaming --video examples/sample.mp4 --selective-decoding \
         --candidates "playing guitar" "playing basketball" "cooking" "a train arriving" --output outputs/doc.json
-    uv run python docs/make_figures.py outputs/doc.json
+    uv run python docs/figures/make_figures.py outputs/doc.json
 """
 
 import json
 import sys
 from pathlib import Path
 
-OUT = Path(__file__).parent / "images"
+OUT = Path(__file__).parent.parent / "images"
 INK, MUTED, GRID, BLUE = "#191919", "#666666", "#e7e7e7", "#257de0"
 FONT = "font-family='system-ui, -apple-system, Segoe UI, sans-serif'"
 
@@ -110,7 +110,7 @@ def profile_stages(rows):
 
 
 def profile_speedups(rows):
-    names = {"as shipped": "Code as shipped", "position tables once + torch.compile": "Tables once + torch.compile",
+    names = {"as shipped": "Original code", "position tables once + torch.compile": "Tables once + torch.compile",
              "position tables once": "Position tables once", "cached texts": "Cached texts",
              "all three, with CUDA graphs": "All three + CUDA graphs"}
     rows = sorted((r for r in rows if (r["frames"], r["batch"]) == (8, 1)), key=lambda r: -r["ms"])
@@ -143,7 +143,7 @@ def profile_grid(rows):
 
 if __name__ == "__main__":
     attention_mask()
-    profile = json.loads((Path(__file__).parent / "data" / "profiling.json").read_text())
+    profile = json.loads((Path(__file__).parent / "profiling.json").read_text())
     profile_stages(profile["stages"])
     profile_grid(profile["grid_fp16"])
     profile_speedups(profile["speedups"])

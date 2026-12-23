@@ -45,10 +45,10 @@ the model only; decoding the video on the CPU adds 142 ms per clip.
 
 ### Speedups
 
-![Model time with each change, from 46.3 ms as shipped to 14.6 ms with all three changes and CUDA graphs.](images/profile-speedups.svg)
+![Model time with each change, from 46.3 ms for the original code to 14.6 ms with all three changes and CUDA graphs.](images/profile-speedups.svg)
 
-Times faster than the code as shipped, by frames / batch size. Median of 3 runs, all measured in one job, where the code as
-shipped took 46.3 ms at 8 / 1.
+Times faster than the original code, by frames / batch size. Median of 3 runs, all measured in one job, where the original
+code took 46.3 ms at 8 / 1. Computing the position tables once is now the default.
 
 | Change | 8 / 1 | 8 / 8 | 32 / 1 | 64 / 1 |
 |---|---|---|---|---|

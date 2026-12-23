@@ -24,9 +24,6 @@ flowchart LR
 
 Blue: official weights. Green: community-trained weights. Red: untrained.
 
-**Documentation:** [Architecture, with diagrams](docs/ARCHITECTURE.md) · [Running locally and on Slurm](docs/RUNNING.md) ·
-[Profiling results](docs/PROFILING.md)
-
 ## Quick start
 
 **Local** (Linux, [uv](https://docs.astral.sh/uv/), about 12 GB of disk, NVIDIA GPU recommended)
@@ -52,7 +49,7 @@ sbatch --account=ACCOUNT --partition=PARTITION slurm/streaming.sbatch --video /d
 `--allow-mirrors` fetches the Llama and EmbeddingGemma tokenizers from public re-uploads instead of the gated official
 repositories. Every mode, option and common problem is covered in [docs/RUNNING.md](docs/RUNNING.md).
 
-## What works today
+## What works
 
 **Meta has not released VL-JEPA weights** (checked 22 Dec 2026). What each task can do therefore depends on what
 else exists:
@@ -67,66 +64,43 @@ else exists:
 
 Every task also runs in architecture validation mode, where missing parts are random and outputs are meaningless.
 
-### Weights found
+Where the weights come from, how good they are, and how to add your own: [docs/WEIGHTS.md](docs/WEIGHTS.md).
 
-| Source | Kind | Contents |
-|---|---|---|
-| `facebook/vjepa2-vitl-fpc64-256` | official backbone | X-Encoder, used as is |
-| `meta-llama/Llama-3.2-1B`, `google/embeddinggemma-300m` | official backbones, gated | starting points for predictor and Y-Encoder; not a trained VL-JEPA |
-| `delong-chen/VL-JEPA`, `delong-chen/VL-JEPA-SFT` | first author's repos, gated | **only a README; no weight files are listed** |
-| `cun-bjy/open-vljepa` | **community** re-implementation | trained query embeddings, predictor, Y-Encoder; no decoder |
-| `facebookresearch` on GitHub | official | no VL-JEPA repository |
+## Speed
 
-The community checkpoint has this exact architecture, but was trained on CC3M and MSR-VTT with 8 GPUs, against the
-paper's 192 GPUs for 4 weeks. Its author reports 23.9 % text-to-video R@1 on a 500-video MSR-VTT pool. Do not quote its results as VL-JEPA's.
+On an NVIDIA L40S the original model took about 45 ms for one 8-frame clip, and the GPU waited for about half of that time.
+`torch.compile` makes it 2.5 times faster, and three changes together make it 3.2 times faster. One of the three, computing
+the position tables once, is now the default. The other two are tested in `profiling/study.py` but are not switched on in
+`main.py`.
 
-`VLA-JEPA` (many Hugging Face hits) is a different, robotics model.
+![Model time with each change, from 46.3 ms for the original code to 14.6 ms with all three changes and CUDA graphs.](docs/images/profile-speedups.svg)
 
-## Speed on an L40S
-
-The model takes 44 ms for one 8-frame clip, and the GPU waits for about half of that time. `torch.compile` makes it 2.5 times
-faster, and three changes together make it 3.2 times faster (tested in `profiling/study.py`).
 All results: [docs/PROFILING.md](docs/PROFILING.md).
 
-## Two run modes
+## Repository layout
 
-- **`pretrained`** (default). Before loading anything, checks that every needed component is trained *and* that the
-  checkpoint's manifest lists the task. Otherwise it exits with the reasons.
-- **`architecture`** (`--architecture-validation`). Missing components get seeded random weights. Results carry
-  `"semantically_meaningful": false`, and generated text appears only as `random_weights_output`.
+| Path | Contents |
+|---|---|
+| `main.py` | the command line: one mode per task |
+| `vljepa/models/` | the five components, and `vl_jepa.py`, which loads and connects them |
+| `vljepa/pipeline/` | the tasks: classify, retrieve, embed, streaming with selective decoding |
+| `vljepa/utils/` | config, weights, device placement, video reading, tokenization |
+| `configs/` | settings for a laptop (`local.yaml`) and a cluster (`cluster.yaml`), and the backbone configs |
+| `scripts/` | setup, and downloads of weights and sample clips |
+| `slurm/` | all Slurm jobs, for inference and for profiling |
+| `profiling/` | the measurement scripts that the profiling jobs run |
+| `docs/` | the documents below, with their figures |
+| `examples/` | sources and licenses of the sample clips |
+| `tests/` | the test suite |
 
-## Choices the paper leaves open, and deviations
+Weights go to `checkpoints/` and results to `outputs/`. Both are created when needed and stay out of git.
 
-1. **Y-Decoder.** The paper says only that it is "lightweight" and "not involved during the main training phase"; v2
-   has no appendix, architecture or training recipe for it. `PrefixDecoder` (a linear map to 8 prefix vectors for a small
-   causal LM) is this project's own design behind a replaceable interface. It is untrained.
-2. **Y-Encoder precision** is bfloat16, not FP16: EmbeddingGemma does not support float16 activations.
-3. **Y-Encoder pooling** is a mean over non-padding tokens plus one linear layer, without EmbeddingGemma's own two
-   dense layers. The paper mentions only "a linear projection head"; the community checkpoint does the same.
-4. **Final norm and positions.** Llama's final RMSNorm is kept, and one rotary position is assigned per element of the
-   sequence [visual, query]. The paper does not specify either; the checkpoint was trained this way.
-5. **Padding** goes only to the longest query in the batch, not always to 512. Tests show the result is identical;
-   `model.pad_queries_to_max` restores fixed-length padding.
-6. **Resizing.** 256 for the community checkpoint (its training setting), 292 then center crop for plain V-JEPA 2.
-7. **Online change detection.** The paper suggests average pooling and a local-variance threshold but gives no values.
-   Thresholds in the config are starting points to tune. The clustering procedure it actually evaluates (Sec. 4.6)
-   needs the whole stream, and is available as `--segments N`.
+## Documentation
 
-## Adding trained weights later
-
-Put a directory under `checkpoints/` with a `manifest.json` and one safetensors file per component, using this project's
-key names, and set `vl_jepa_checkpoint` to its name. `scripts/download_models.py` is a complete example of the
-conversion. Loading is strict: missing or unexpected keys are errors.
-
-```json
-{"id": "my-run", "provenance": "user", "capabilities": ["embed", "classify", "retrieve", "caption"],
- "components": {"query_encoder": "query_encoder.safetensors", "predictor": "predictor.safetensors",
-                "text_encoder": "text_encoder.safetensors", "text_decoder": "text_decoder.safetensors"},
- "training_settings": {"num_frames": 8, "resize_shortest_edge": 256, "default_query": "Describe the video."}}
-```
-
-`provenance` is `official`, `community` or `user`. Task names: `embed`, `classify`, `retrieve`, `vqa_candidates`,
-`vqa_open`, `caption`.
+- [Architecture](docs/ARCHITECTURE.md): how the model works, with diagrams, and where it differs from the paper
+- [Running](docs/RUNNING.md): every mode and option, on your own machine and on Slurm
+- [Weights](docs/WEIGHTS.md): sources, run modes, adding trained weights
+- [Profiling](docs/PROFILING.md): time, memory, energy and speedups on an L40S
 
 ## Tests
 
@@ -134,16 +108,6 @@ conversion. Loading is strict: missing or unexpected keys are errors.
 uv run pytest                      # everything; tests needing weights or a GPU are skipped if absent
 uv run pytest -m "not weights"     # a few seconds, no downloads
 ```
-
-Verified on the laptop: half-precision outputs agree with float32 references, the vision encoder agrees with the stock
-transformers model, inference runs with networking blocked, and the four sample clips are each retrieved by their own
-description. That last one is a wiring check, not a benchmark.
-
-Verified on a Slurm cluster (NVIDIA L40S, driver 570, PyTorch built for CUDA 12.8): `slurm/inference.sbatch` and the jobs in
-`profiling/`.
-
-Not verified: `slurm/streaming.sbatch` has only been dry-run with a stand-in for `srun`.
-Loading the original (gated) Llama and EmbeddingGemma weights was tested with small stand-in files.
 
 ## Licenses and credits
 

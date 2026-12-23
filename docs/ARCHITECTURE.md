@@ -81,7 +81,7 @@ flowchart TB
     classDef data fill:#f1f3f5,stroke:#868e96,color:#212529
 ```
 
-Every arrow is one of four calls on [`VLJEPA`](../models/vl_jepa.py): `encode_vision`, `predict`, `encode_text`,
+Every arrow is one of four calls on [`VLJEPA`](../vljepa/models/vl_jepa.py): `encode_vision`, `predict`, `encode_text`,
 `decode`.
 
 ### Tensor trace
@@ -103,7 +103,7 @@ Printed by `--mode validate --architecture-validation --num-frames 8 --debug`:
 
 ## 3. X-Encoder: pixels to visual tokens
 
-[`models/vision_encoder.py`](../models/vision_encoder.py), [`utils/preprocessing.py`](../utils/preprocessing.py)
+[`vljepa/models/vision_encoder.py`](../vljepa/models/vision_encoder.py), [`vljepa/utils/preprocessing.py`](../vljepa/utils/preprocessing.py)
 
 ```mermaid
 flowchart LR
@@ -129,7 +129,7 @@ flowchart LR
 
 ## 4. Query encoder: text to query tokens
 
-[`models/query_encoder.py`](../models/query_encoder.py), [`utils/tokenization.py`](../utils/tokenization.py)
+[`vljepa/models/query_encoder.py`](../vljepa/models/query_encoder.py), [`vljepa/utils/tokenization.py`](../vljepa/utils/tokenization.py)
 
 Only Llama's tokenizer and its embedding table are used: no transformer layer runs here. The predictor does the
 understanding.
@@ -142,7 +142,7 @@ understanding.
 
 ## 5. Predictor: the core of VL-JEPA
 
-[`models/predictor.py`](../models/predictor.py)
+[`vljepa/models/predictor.py`](../vljepa/models/predictor.py)
 
 ```mermaid
 flowchart TB
@@ -183,7 +183,7 @@ question that comes after them.
 
 ## 6. Y-Encoder: text into the shared space
 
-[`models/text_encoder.py`](../models/text_encoder.py)
+[`vljepa/models/text_encoder.py`](../vljepa/models/text_encoder.py)
 
 ```mermaid
 flowchart LR
@@ -202,7 +202,7 @@ flowchart LR
 
 ## 7. Y-Decoder: embedding back to text
 
-[`models/text_decoder.py`](../models/text_decoder.py)
+[`vljepa/models/text_decoder.py`](../vljepa/models/text_decoder.py)
 
 **The paper does not describe this component.** It says that the decoder is lightweight and not involved in the main
 training phase, and no weights are released. What follows is this project's own design. It is **untrained**.
@@ -258,7 +258,7 @@ sequenceDiagram
 
 ## 9. Streaming and selective decoding
 
-[`pipeline/streaming.py`](../pipeline/streaming.py), [`pipeline/selective_decoding.py`](../pipeline/selective_decoding.py)
+[`vljepa/pipeline/streaming.py`](../vljepa/pipeline/streaming.py), [`vljepa/pipeline/selective_decoding.py`](../vljepa/pipeline/selective_decoding.py)
 
 A window of `T` frames slides over the video. Each window gives one embedding. A decode happens only when recent
 embeddings disagree with each other.
@@ -302,7 +302,7 @@ needs the whole video, so it cannot run live.
 
 ## 10. Where weights come from, and when the pipeline refuses
 
-[`utils/checkpoint_manager.py`](../utils/checkpoint_manager.py)
+[`vljepa/utils/checkpoint_manager.py`](../vljepa/utils/checkpoint_manager.py)
 
 ```mermaid
 flowchart TB
@@ -325,11 +325,12 @@ flowchart TB
 | Query encoder, predictor, Y-Encoder | `cun-bjy/open-vljepa` | community, not Meta's |
 | Y-Decoder | none | random, structural tests only |
 
-The feature tasks need only the X-Encoder, so they skip the manifest question.
+The feature tasks need only the X-Encoder, so they skip the manifest question. Sources, run modes and the manifest
+format: [WEIGHTS.md](WEIGHTS.md).
 
 ## 11. Memory and execution
 
-[`utils/device_manager.py`](../utils/device_manager.py)
+[`vljepa/utils/device_manager.py`](../vljepa/utils/device_manager.py)
 
 Nothing is loaded until a task needs it.
 
@@ -366,24 +367,24 @@ loaded. On an NVIDIA L40S, one 8-frame clip peaks at 2.14 GiB and takes 44 ms wi
 
 ```mermaid
 flowchart TB
-    main["main.py<br/>command line"] --> inf["pipeline/inference.py<br/>one method per task"]
-    main --> val["pipeline/validation.py<br/>stage-by-stage checks"]
-    inf --> str["pipeline/streaming.py"]
-    str --> sel["pipeline/selective_decoding.py"]
-    inf --> vl["models/vl_jepa.py<br/>lazy loading, four operations"]
+    main["main.py<br/>command line"] --> inf["vljepa/pipeline/inference.py<br/>one method per task"]
+    main --> val["vljepa/pipeline/validation.py<br/>stage-by-stage checks"]
+    inf --> str["vljepa/pipeline/streaming.py"]
+    str --> sel["vljepa/pipeline/selective_decoding.py"]
+    inf --> vl["vljepa/models/vl_jepa.py<br/>lazy loading, four operations"]
     str --> vl
-    vl --> comps["models/<br/>vision_encoder · query_encoder · predictor<br/>text_encoder · text_decoder"]
-    comps --> ck["utils/checkpoint_manager.py<br/>which weights, which tasks"]
-    vl --> dev["utils/device_manager.py<br/>placement, precision"]
-    inf --> pre["utils/preprocessing.py"]
+    vl --> comps["vljepa/models/<br/>vision_encoder · query_encoder · predictor<br/>text_encoder · text_decoder"]
+    comps --> ck["vljepa/utils/checkpoint_manager.py<br/>which weights, which tasks"]
+    vl --> dev["vljepa/utils/device_manager.py<br/>placement, precision"]
+    inf --> pre["vljepa/utils/preprocessing.py"]
     cfg["configs/local.yaml<br/>configs/cluster.yaml"] -.-> main
 ```
 
 | I want to change... | Edit |
 |---|---|
-| one model component | its file in `models/`, then its line in `FACTORIES` (`models/vl_jepa.py`) |
+| one model component | its file in `vljepa/models/`, then its line in `FACTORIES` (`vljepa/models/vl_jepa.py`) |
 | which layers form the predictor | `model.predictor_layers`; needs weights trained that way |
-| when decoding happens | `pipeline/selective_decoding.py` |
+| when decoding happens | `vljepa/pipeline/selective_decoding.py` |
 | where components run, or their precision | `hardware` section of the config |
 | which trained weights are used | `vl_jepa_checkpoint` in the config, plus a `manifest.json` |
 
@@ -402,3 +403,20 @@ flowchart TB
 | Y-Decoder | "lightweight", no details | our design, untrained |
 | Change detection | variance threshold suggested, no value | implemented; threshold needs tuning |
 | Trained weights | not released | community checkpoint, far less training |
+
+### Choices the paper leaves open, and deviations
+
+1. **Y-Decoder.** The paper says only that it is "lightweight" and "not involved during the main training phase"; v2
+   has no appendix, architecture or training recipe for it. `PrefixDecoder` (a linear map to 8 prefix vectors for a small
+   causal LM) is this project's own design behind a replaceable interface. It is untrained.
+2. **Y-Encoder precision** is bfloat16, not FP16: EmbeddingGemma does not support float16 activations.
+3. **Y-Encoder pooling** is a mean over non-padding tokens plus one linear layer, without EmbeddingGemma's own two
+   dense layers. The paper mentions only "a linear projection head"; the community checkpoint does the same.
+4. **Final norm and positions.** Llama's final RMSNorm is kept, and one rotary position is assigned per element of the
+   sequence [visual, query]. The paper does not specify either; the checkpoint was trained this way.
+5. **Padding** goes only to the longest query in the batch, not always to 512. Tests show the result is identical;
+   `model.pad_queries_to_max` restores fixed-length padding.
+6. **Resizing.** 256 for the community checkpoint (its training setting), 292 then center crop for plain V-JEPA 2.
+7. **Online change detection.** The paper suggests average pooling and a local-variance threshold but gives no values.
+   Thresholds in the config are starting points to tune. The clustering procedure it actually evaluates (Sec. 4.6)
+   needs the whole stream, and is available as `--segments N`.

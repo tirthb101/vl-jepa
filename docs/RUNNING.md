@@ -135,7 +135,7 @@ sbatch --account=ACCOUNT --partition=PARTITION --time=08:00:00 \
 
 ```bash
 squeue --me
-tail -f slurm-vljepa-inference-JOBID.out
+tail -f slurm-demo-inference-JOBID.out
 ls $VLJEPA_OUTPUT_DIR
 ```
 
@@ -153,8 +153,14 @@ sbatch --account=ACCOUNT --partition=PARTITION --array=1-$(wc -l < videos.txt)%4
 
 ### Profile it
 
-`sbatch profiling/profile.sbatch` measures time, memory and GPU kernels, and `sbatch profiling/study.sbatch` runs the longer
-study. Results: [PROFILING.md](PROFILING.md).
+| Job | Measures | Writes to |
+|---|---|---|
+| `sbatch slurm/profile.sbatch` | time, memory and power per stage; every GPU kernel; an Nsight Systems timeline | `outputs/profile-JOBID/report.md` |
+| `sbatch slurm/study.sbatch` | clip length, batch size and precision; each speedup alone and combined; repeats | `outputs/study-JOBID/study.md` |
+| `sbatch slurm/nsight.sbatch` | the original against the fastest version, traced with Nsight Systems | `outputs/nsight-JOBID/nsight.md` |
+
+These three ask for `--partition=gpu`; give another `--partition` on the command line if yours has a different name. Results:
+[PROFILING.md](PROFILING.md).
 
 ### Environment variables
 
@@ -195,3 +201,15 @@ Exit codes: 0 success, 1 failed validation, 2 invalid input, 3 missing weights o
 | Sample download waits for minutes | Wikimedia limits downloads; the script waits as long as it asks. Any video of yours works too |
 | Too many or too few decodes in streaming | Look at `change_score` in the output and set `streaming.variance_threshold` between its quiet and its peak values |
 | Every label gets a rank, even wrong ones | Ranking is relative. Compare the cosine values |
+
+## What has been tested
+
+Verified on the laptop: half-precision outputs agree with float32 references, the vision encoder agrees with the stock
+transformers model, inference runs with networking blocked, and the four sample clips are each retrieved by their own
+description. That last one is a wiring check, not a benchmark.
+
+Verified on a Slurm cluster (NVIDIA L40S, driver 570, PyTorch built for CUDA 12.8): `slurm/inference.sbatch` and the profiling
+jobs.
+
+Not verified: `slurm/streaming.sbatch` has only been dry-run with a stand-in for `srun`.
+Loading the original (gated) Llama and EmbeddingGemma weights was tested with small stand-in files.
