@@ -1,4 +1,4 @@
-"""VL-JEPA inference command line. See README.md for one example per mode."""
+"""VL-JEPA inference command line. See docs/RUNNING.md for examples."""
 
 from __future__ import annotations
 

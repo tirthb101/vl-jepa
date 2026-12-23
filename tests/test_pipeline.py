@@ -1,6 +1,5 @@
 """End-to-end smoke tests on tiny models, and the refusal rules of pretrained mode."""
 
-import json
 
 import numpy as np
 import pytest

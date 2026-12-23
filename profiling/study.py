@@ -1,4 +1,4 @@
-"""Longer measurements on one GPU, building on profile_run.py. Run through study.sbatch, from the project root.
+"""Longer measurements on one GPU, in more settings than profile_run.py. Run through study.sbatch, from the project root.
 
     python profiling/study.py repeats --out DIR --seed N   the earlier settings again, several rounds in random order
     python profiling/study.py grid    --out DIR            frames x batch x precision, until memory runs out
@@ -25,8 +25,8 @@ import cv2
 import numpy as np
 import torch
 
-from profile_run import (Annotator, GpuSampler, Workload, busy_us, environment, kernels_from_trace,
-                         measure, percentile, write_csv)  # also puts the project root on sys.path
+from common import (Annotator, GpuSampler, Workload, busy_us, environment, kernels_from_trace,
+                    measure, percentile, write_csv)  # also puts the project root on sys.path
 from vljepa.utils.preprocessing import read_video
 
 NETWORKS = ["x_encoder", "predictor", "y_encoder"]

@@ -21,7 +21,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 
-from profile_run import GPU_STAGES, Annotator, Workload, busy_us, environment, table, write_csv
+from common import GPU_STAGES, Annotator, Workload, busy_us, environment, table, write_csv
 from study import VARIANTS, as_first_measured
 
 ORIGINAL, FAST = "as shipped", "all three, with CUDA graphs"
