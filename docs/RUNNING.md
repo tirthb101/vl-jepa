@@ -93,7 +93,8 @@ flowchart LR
     login -->|"sbatch"| compute
 ```
 
-> The job scripts were tested without a scheduler. On your first run, check the log file for site-specific problems.
+> `slurm/inference.sbatch` has run on an NVIDIA L40S cluster. `slurm/streaming.sbatch` was tested without a scheduler. On your
+> first run, check the log file for site-specific problems.
 
 ### 1. Install, once, on a login node
 
@@ -110,7 +111,7 @@ home directory has a small quota, also set `UV_CACHE_DIR` to scratch before inst
 directories must be visible from the compute nodes.
 
 If the cluster's driver is older than CUDA 13.2, first change `cu132` in `pyproject.toml` to a build it supports, then
-run `uv lock`.
+run `uv lock`. For example, driver 570 works with `cu128`.
 
 ### 2. Submit
 
@@ -149,6 +150,11 @@ sbatch --account=ACCOUNT --partition=PARTITION --array=1-$(wc -l < videos.txt)%4
   bash slurm/streaming.sbatch --video "$V" --candidates @labels.txt \
     --output "${VLJEPA_OUTPUT_DIR:-outputs}/$(basename "$V" .mp4).json"' --gres=gpu:1 --mem=16G --cpus-per-task=4
 ```
+
+### Profile it
+
+`sbatch profiling/profile.sbatch` measures time, memory and GPU kernels, and `sbatch profiling/study.sbatch` runs the longer
+study. Results from an L40S, and what each job does: [PROFILING.md](PROFILING.md).
 
 ### Environment variables
 

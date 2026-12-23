@@ -24,7 +24,8 @@ flowchart LR
 
 Blue: official weights. Green: community-trained weights. Red: untrained.
 
-**Documentation:** [Architecture, with diagrams](docs/ARCHITECTURE.md) · [Running locally and on Slurm](docs/RUNNING.md)
+**Documentation:** [Architecture, with diagrams](docs/ARCHITECTURE.md) · [Running locally and on Slurm](docs/RUNNING.md) ·
+[Profiling on an L40S](docs/PROFILING.md)
 
 ## Quick start
 
@@ -81,6 +82,12 @@ paper's 192 GPUs for 4 weeks. Its author reports 23.9 % text-to-video R@1 on a 5
 
 `VLA-JEPA` (many Hugging Face hits) is a different, robotics model.
 
+## Speed on an L40S
+
+One 8-frame clip takes 44 ms in the model, plus 142 ms to decode the video on the CPU. The GPU waits for about half of the
+model time, and `torch.compile` makes the model at least 2.3 times faster in our tests. It is not built into `main.py`
+yet. Charts and details: [docs/PROFILING.md](docs/PROFILING.md).
+
 ## Two run modes
 
 - **`pretrained`** (default). Before loading anything, checks that every needed component is trained *and* that the
@@ -132,7 +139,10 @@ Verified on the laptop: half-precision outputs agree with float32 references, th
 transformers model, inference runs with networking blocked, and the four sample clips are each retrieved by their own
 description. That last one is a wiring check, not a benchmark.
 
-Not verified: the sbatch files have only been dry-run with a stand-in for `srun`, since there is no Slurm here.
+Verified on a Slurm cluster (NVIDIA L40S, driver 570, PyTorch built for CUDA 12.8): `slurm/inference.sbatch` and the jobs in
+`profiling/`.
+
+Not verified: `slurm/streaming.sbatch` has only been dry-run with a stand-in for `srun`.
 Loading the original (gated) Llama and EmbeddingGemma weights was tested with small stand-in files.
 
 ## Licenses and credits

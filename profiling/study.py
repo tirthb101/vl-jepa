@@ -124,7 +124,11 @@ def cmd_grid(args) -> None:
 
 # --- fixes -------------------------------------------------------------------------------------------
 def cache_positions(work: Workload) -> None:
-    """Compute V-JEPA 2's rotary sin/cos tables once. transformers rebuilds the same ones in every layer."""
+    """Compute V-JEPA 2's rotary sin/cos tables once. transformers rebuilds the same ones in every layer.
+
+    The tables are built before the encoder runs, never inside it. Built inside compiled code they would be
+    an output of a CUDA graph, whose memory the next step overwrites.
+    """
     tables: dict = {}
 
     def table(pos, dim, dtype, device):
@@ -133,16 +137,22 @@ def cache_positions(work: Workload) -> None:
         angle = pos.unsqueeze(-1) * (1.0 / 10000**omega)
         return angle.sin().repeat(1, 1, 1, 2), angle.cos().repeat(1, 1, 1, 2)
 
-    def patch(attn):
-        dims, original = (attn.d_dim, attn.h_dim, attn.w_dim), attn.get_position_ids
+    encoder = work.model.component("vision_encoder")
+    first = encoder.encoder.layer[0].attention
+    positions_of, dims = first.get_position_ids, (first.d_dim, first.h_dim, first.w_dim)
 
+    def build_tables(module, inputs):
+        pixels, weight = inputs[0], next(module.parameters())
+        key = (module.num_tokens(pixels.shape[1], pixels.shape[-1]), weight.dtype)
+        if key not in tables:
+            positions = positions_of(torch.empty(1, key[0], device=weight.device))
+            tables[key] = [table(p, d, weight.dtype, weight.device) for p, d in zip(positions, dims)]
+
+    def patch(attn):
         def get_position_ids(x, masks=None):
             if masks is not None:
                 raise NotImplementedError("cached positions cover the full, unmasked sequence only")
-            key = (x.shape[1], x.dtype)
-            if key not in tables:
-                tables[key] = [table(p, d, x.dtype, x.device) for p, d in zip(original(x), dims)]
-            return tables[key]
+            return tables[x.shape[1], x.dtype]
 
         def apply_rotary_embeddings(qk, positions):
             parts, start = [], 0
@@ -155,7 +165,8 @@ def cache_positions(work: Workload) -> None:
 
         attn.get_position_ids, attn.apply_rotary_embeddings = get_position_ids, apply_rotary_embeddings
 
-    for layer in work.model.component("vision_encoder").encoder.layer:
+    encoder.register_forward_pre_hook(build_tables)
+    for layer in encoder.encoder.layer:
         patch(layer.attention)
 
 
@@ -264,10 +275,13 @@ def cmd_fixes(args) -> None:
         shapes = shapes[:1]
     order = random.Random(args.seed)
 
-    def run(work, variant, frames, batch, reference):
+    def prepare(work, variant, frames, batch):
         for change in VARIANTS[variant]:
             change(work)
         work.set_shape(frames, batch, 4)
+
+    def run(work, variant, frames, batch, reference):
+        prepare(work, variant, frames, batch)
         plain = Annotator(work.cuda)
         start = time.perf_counter()
         work.step(plain, decode=True)
@@ -276,7 +290,6 @@ def cmd_fixes(args) -> None:
             scores = work.step(plain, decode=False)
         row = {"first_step_s": first} | timed(work, sampler, args.seconds)
         row["max_score_change"] = (scores.float() - reference[frames, batch]).abs().max().item()
-        row["kernels"] = count_kernels(work, args.out / f"trace-{args.seed}.json")
         return row
 
     # The scores of the code as shipped, to check that no change alters the answers.
@@ -286,12 +299,23 @@ def cmd_fixes(args) -> None:
         reference[frames, batch] = work.step(Annotator(work.cuda)).float()
     release(work)
     for repeat in range(args.rounds):
-        cases = [(v, *s) for v in VARIANTS for s in shapes]
+        cases = [(v, *s) for v in args.variants for s in shapes]
         for variant, frames, batch in order.sample(cases, len(cases)):
             work = Workload(args)  # fresh, so that no change or compiled code carries over
             attempt({"kind": "model", "round": repeat, "variant": variant, "frames": frames, "batch": batch},
                     results, sampler, lambda: run(work, variant, frames, batch, reference))
             release(work)
+    # Kernels are counted after all timing: once PyTorch's profiler has run, every later launch in the process is slower.
+    for variant, frames, batch in [(v, *s) for v in args.variants for s in shapes] if work.cuda else []:
+        work, label = Workload(args), {"kind": "kernels", "variant": variant, "frames": frames, "batch": batch}
+        try:
+            prepare(work, variant, frames, batch)
+            for _ in range(4):
+                work.step(Annotator(work.cuda), decode=False)
+            results.add(label | {"kernels": count_kernels(work, args.out / "trace-fixes.json")})
+        except Exception as e:  # noqa: BLE001 - the timings are saved already
+            print(f"{label}  {type(e).__name__}: {str(e)[:300]}", flush=True)
+        release(work)
 
 
 # --- report ------------------------------------------------------------------------------------------
@@ -367,6 +391,7 @@ def cmd_report(args) -> None:
     if model := [r for r in rows if r["kind"] == "model"]:
         lines = summarise(model, ["frames", "batch", "variant"])
         baseline = {(r["frames"], r["batch"]): r.get("p50 ms") for r in lines if r["variant"] == "as shipped"}
+        counted = {(r["frames"], r["batch"], r["variant"]): r["kernels"] for r in rows if r["kind"] == "kernels"}
         for line in lines:
             group = [r for r in model if "error" not in r
                      and all(r[k] == line[k] for k in ("frames", "batch", "variant"))]
@@ -375,10 +400,10 @@ def cmd_report(args) -> None:
             if group:
                 line["first step s"] = max(r["first_step_s"] for r in group)
                 line["max score change"] = f"{max(r['max_score_change'] for r in group):.1e}"
-                for stage in NETWORKS:
-                    if group[0]["kernels"]:
-                        line[f"{stage} launches"] = group[0]["kernels"][stage]["kernels"]
-                        line[f"{stage} busy ms"] = statistics.median(r["kernels"][stage]["busy_ms"] for r in group)
+                kernels = counted.get((line["frames"], line["batch"], line["variant"]), {})
+                for stage in kernels:
+                    line[f"{stage} launches"] = kernels[stage]["kernels"]
+                    line[f"{stage} busy ms"] = kernels[stage]["busy_ms"]
         lines.sort(key=lambda r: (r["frames"], r["batch"], list(VARIANTS).index(r["variant"])))
         columns = list(dict.fromkeys(k for r in lines for k in r))
         section("Possible speedups", "Speedup is against the code as shipped at the same size. "
@@ -399,6 +424,8 @@ def main() -> None:
     p.add_argument("--seconds", type=float, default=20.0, help="length of each free-running measurement")
     p.add_argument("--rounds", type=int, default=3, help="repeats, fixes: times to go through every setting")
     p.add_argument("--seed", type=int, default=1, help="order of the settings; names the output of repeats")
+    p.add_argument("--variants", nargs="+", default=list(VARIANTS), choices=list(VARIANTS), metavar="NAME",
+                   help="fixes: only these versions; keep 'as shipped', which the speedups are measured against")
     p.add_argument("--quick", action="store_true", help="a few small settings, to test the script")
     p.add_argument("--architecture-validation", action="store_true", help="random weights; timing only")
     args = p.parse_args()

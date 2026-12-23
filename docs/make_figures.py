@@ -1,4 +1,5 @@
-"""Regenerate docs/images/*.svg. The chart needs the JSON of a real run:
+"""Regenerate docs/images/*.svg. The profiling charts read docs/data/profiling.json. The streaming chart needs the JSON
+of a real run:
 
     uv run python main.py --mode streaming --video examples/sample.mp4 --selective-decoding \
         --candidates "playing guitar" "playing basketball" "cooking" "a train arriving" --output outputs/doc.json
@@ -84,7 +85,67 @@ def selective_decoding(run):
     save("selective-decoding.svg", W, H, body, "Change score over time with decode points")
 
 
+def bars(name, title, subtitle, rows, label_width, note=""):
+    """rows: (label, value, printed value, highlighted)"""
+    W, T, step = 780, 72, 32
+    scale = (W - label_width - 120) / max(r[1] for r in rows)
+    body = [text(24, 30, title, 16, extra="font-weight='600'"), text(24, 50, subtitle, 13, MUTED)]
+    for i, (label, value, shown, hot) in enumerate(rows):
+        y, width = T + i * step, max(1.5, value * scale)
+        body += [text(label_width - 10, y + 15, label, 13, anchor="end"),
+                 f"<rect x='{label_width}' y='{y}' width='{width:.1f}' height='21' rx='3' fill='{BLUE if hot else '#bdbbb2'}'/>",
+                 text(label_width + width + 8, y + 15, shown, 13)]
+    height = T + len(rows) * step + (28 if note else 8)
+    if note:
+        body.append(text(label_width, height - 14, note, 12, MUTED))
+    save(name, W, height, body, title)
+
+
+def profile_stages(rows):
+    names = {"decode_video": "Decode video (CPU)", "preprocess": "Prepare frames (CPU)", "copy_to_gpu": "Copy to GPU",
+             "x_encoder": "X-Encoder", "query_embed": "Query encoder (CPU)", "predictor": "Predictor",
+             "y_encoder": "Y-Encoder", "rank": "Rank"}
+    bars("profile-stages.svg", "Decoding the video takes three quarters of the time",
+         "Milliseconds per clip: 8 frames, batch 1, 4 candidate texts",
+         [(names[r["stage"]], r["ms"], f"{r['ms']:.1f}", r["stage"] == "decode_video") for r in rows], 180)
+
+
+def profile_speedups(rows):
+    names = {"as shipped": "Code as shipped", "position tables once + torch.compile": "Tables once + torch.compile",
+             "position tables once": "Position tables once", "cached texts": "Cached texts"}
+    rows = sorted((r for r in rows if (r["frames"], r["batch"]) == (8, 1)), key=lambda r: -r["ms"])
+    bars("profile-speedups.svg", "torch.compile cuts model time by more than half",
+         "Milliseconds per clip without decoding: 8 frames, batch 1, 4 candidate texts",
+         [(names.get(r["version"], r["version"]), r["ms"], f"{r['ms']:.1f}" + (" or less" if r["slowed"] else ""),
+           "compile" in r["version"]) for r in rows], 230, "Or less: leftover profiler overhead slowed these runs.")
+
+
+def profile_grid(rows):
+    frames, batches = sorted({r["frames"] for r in rows}), sorted({r["batch"] for r in rows})
+    best = {f: max(r["frames_per_s"] for r in rows if r["frames"] == f and r["fits"]) for f in frames}
+    peak, L, T, cw, ch = max(best.values()), 128, 100, 78, 38
+    body = [text(24, 30, "The GPU is most productive with about 64 frames in total", 16, extra="font-weight='600'"),
+            text(24, 50, "Video frames processed per second, fp16. Outlined: best batch size for each clip length", 13, MUTED),
+            text(24, T - 12, "Frames per clip", 12, MUTED)]
+    body += [text(L + i * cw + 36, T - 12, f"batch {b}", 12, anchor="middle") for i, b in enumerate(batches)]
+    body += [text(L - 14, T + i * ch + 21, f, 13, anchor="end") for i, f in enumerate(frames)]
+    for r in rows:
+        x, y = L + batches.index(r["batch"]) * cw, T + frames.index(r["frames"]) * ch
+        value = r.get("frames_per_s", 0)
+        border = INK if value == best[r["frames"]] else "none" if r["fits"] else "#c9c7bf"
+        body += [f"<rect x='{x}' y='{y}' width='72' height='32' rx='4' fill='{BLUE}' stroke='{border}' stroke-width='1.8' "
+                 f"fill-opacity='{0.05 + 0.5 * value / peak if value else 0:.2f}'/>",
+                 text(x + 36, y + 21, f"{value:.0f}" if value else "full", 13, anchor="middle")]
+    height = T + len(frames) * ch + 30
+    body.append(text(L, height - 12, "Full: out of memory. 64 frames at batch 128 was therefore not tried.", 12, MUTED))
+    save("profile-grid.svg", 780, height, body, "Frames per second for each clip length and batch size")
+
+
 if __name__ == "__main__":
     attention_mask()
+    profile = json.loads((Path(__file__).parent / "data" / "profiling.json").read_text())
+    profile_stages(profile["stages"])
+    profile_grid(profile["grid_fp16"])
+    profile_speedups(profile["speedups"])
     if len(sys.argv) > 1:
         selective_decoding(json.loads(Path(sys.argv[1]).read_text()))

@@ -359,7 +359,8 @@ sequenceDiagram
 | Y-Decoder | 0.17 GiB | float16 | GPU |
 
 Measured on an RTX 3050 Ti Laptop GPU (4 GB): 1.52 GiB peak for streaming with 4 frames, 2.24 GiB with everything
-loaded.
+loaded. On an NVIDIA L40S, one 8-frame clip peaks at 2.14 GiB and takes 44 ms without video decoding; see
+[PROFILING.md](PROFILING.md).
 
 ## 12. Code map
 
