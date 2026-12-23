@@ -84,8 +84,8 @@ paper's 192 GPUs for 4 weeks. Its author reports 23.9 % text-to-video R@1 on a 5
 
 ## Speed on an L40S
 
-One 8-frame clip takes 44 ms in the model, plus 142 ms to decode the video on the CPU. The GPU waits for about half of the
-model time, and `torch.compile` makes the model at least 2.3 times faster (tested in `profiling/`, not part of `main.py`).
+The model takes 44 ms for one 8-frame clip, and the GPU waits for about half of that time. `torch.compile` makes it 2.5 times
+faster, and three changes together make it 3.2 times faster (tested in `profiling/study.py`).
 All results: [docs/PROFILING.md](docs/PROFILING.md).
 
 ## Two run modes

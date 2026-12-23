@@ -102,22 +102,22 @@ def bars(name, title, subtitle, rows, label_width, note=""):
 
 
 def profile_stages(rows):
-    names = {"decode_video": "Decode video (CPU)", "preprocess": "Prepare frames (CPU)", "copy_to_gpu": "Copy to GPU",
-             "x_encoder": "X-Encoder", "query_embed": "Query encoder (CPU)", "predictor": "Predictor",
+    names = {"copy_to_gpu": "Copy to GPU", "x_encoder": "X-Encoder", "query_embed": "Query encoder (CPU)", "predictor": "Predictor",
              "y_encoder": "Y-Encoder", "rank": "Rank"}
-    bars("profile-stages.svg", "Decoding the video takes three quarters of the time",
+    bars("profile-stages.svg", "The vision encoder takes half of the model time",
          "Milliseconds per clip: 8 frames, batch 1, 4 candidate texts",
-         [(names[r["stage"]], r["ms"], f"{r['ms']:.1f}", r["stage"] == "decode_video") for r in rows], 180)
+         [(names[r["stage"]], r["ms"], f"{r['ms']:.1f}", r["stage"] == "x_encoder") for r in rows if r["stage"] in names], 180)
 
 
 def profile_speedups(rows):
     names = {"as shipped": "Code as shipped", "position tables once + torch.compile": "Tables once + torch.compile",
-             "position tables once": "Position tables once", "cached texts": "Cached texts"}
+             "position tables once": "Position tables once", "cached texts": "Cached texts",
+             "all three, with CUDA graphs": "All three + CUDA graphs"}
     rows = sorted((r for r in rows if (r["frames"], r["batch"]) == (8, 1)), key=lambda r: -r["ms"])
-    bars("profile-speedups.svg", "torch.compile cuts model time by more than half",
-         "Milliseconds per clip without decoding: 8 frames, batch 1, 4 candidate texts",
-         [(names.get(r["version"], r["version"]), r["ms"], f"{r['ms']:.1f}" + (" or less" if r["slowed"] else ""),
-           "compile" in r["version"]) for r in rows], 230, "Or less: upper bound.")
+    bars("profile-speedups.svg", "Three changes make the model 3.2 times faster",
+         "Milliseconds per clip: 8 frames, batch 1, 4 candidate texts",
+         [(names.get(r["version"], r["version"]), r["ms"], f"{r['ms']:.1f}",
+           r["version"].startswith("all three")) for r in rows], 230)
 
 
 def profile_grid(rows):

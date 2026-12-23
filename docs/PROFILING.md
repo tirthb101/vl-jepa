@@ -1,25 +1,26 @@
 # Profiling results
 
-Inference on one NVIDIA L40S. Unless a table says otherwise: 8 frames, batch 1, 4 candidate texts, fp16.
+Inference on one NVIDIA L40S. Unless a table says otherwise: 8 frames, batch 1, 4 candidate texts, fp16. Times cover
+the model only; decoding the video on the CPU adds 142 ms per clip.
 
 ## What was done
 
-- Timed every stage from video file to answer.
+- Timed every stage of the model.
 - Traced every GPU kernel with the PyTorch profiler and Nsight Systems.
 - Measured time, throughput, memory and energy for 2 to 64 frames, batches of 1 to 128, and fp16, bf16 and fp32.
-- Tested five changes to the code that make the model faster.
+- Tested three changes to the code that make the model faster, alone and together.
 
 ## Results
 
-- One clip takes **192 ms**: 142 ms to decode the video on the CPU and 44 ms in the model.
-- The GPU works for only about **half** of the model time. The rest is waiting for the CPU to launch small kernels.
-- `torch.compile` makes the model at least **2.3 times faster**, and at least 2.5 times with CUDA graphs.
+- The model takes **44 ms** per clip.
+- The GPU works for only about **half** of that time. The rest is waiting for the CPU to launch small kernels.
+- `torch.compile` makes the model **2.5 times faster**. All three changes with CUDA graphs make it **3.2 times faster**.
 - Throughput is best at about **64 frames per batch in total**, for every clip length.
 - The model needs 2.1 GiB of GPU memory for one clip, and 20 GiB for 2,048 frames at once.
 
 ### Time per stage
 
-![Time per stage. Decoding the video takes 141.8 of 192 ms; the X-Encoder takes 22.3, the Y-Encoder 14.1 and the predictor 9.0 ms.](images/profile-stages.svg)
+![Time per stage of the model. The X-Encoder takes 22.3 ms, the Y-Encoder 14.1 and the predictor 9.0.](images/profile-stages.svg)
 
 ### GPU working or waiting
 
@@ -44,17 +45,22 @@ Inference on one NVIDIA L40S. Unless a table says otherwise: 8 frames, batch 1, 
 
 ### Speedups
 
-![Model time with each change, from 44.4 ms as shipped to 17.7 ms or less with torch.compile and CUDA graphs.](images/profile-speedups.svg)
+![Model time with each change, from 46.3 ms as shipped to 14.6 ms with all three changes and CUDA graphs.](images/profile-speedups.svg)
 
-Times faster than the code as shipped, by frames / batch size. Apart from 1.37, all values are lower bounds.
+Times faster than the code as shipped, by frames / batch size. Median of 3 runs, all measured in one job, where the code as
+shipped took 46.3 ms at 8 / 1.
 
 | Change | 8 / 1 | 8 / 8 | 32 / 1 | 64 / 1 |
 |---|---|---|---|---|
-| Position tables computed once | 1.37 | 1.02 | 1.01 | 1.00 |
-| Cached candidate texts | 1.21 | 1.10 | 1.17 | 1.07 |
-| `torch.compile` | 2.31 | 1.24 | 1.29 | 1.15 |
-| Tables once + `torch.compile` | 2.39 | 1.28 | 1.32 | 1.17 |
-| `torch.compile` + CUDA graphs | 2.52 | 1.25 | 1.30 | 1.16 |
+| Position tables computed once | 1.41 | 1.02 | 1.04 | 1.02 |
+| Cached candidate texts | 1.48 | 1.09 | 1.17 | 1.08 |
+| `torch.compile` | 2.53 | 1.24 | 1.31 | 1.16 |
+| `torch.compile` + CUDA graphs | 2.77 | 1.26 | 1.35 | 1.17 |
+| Tables once + `torch.compile` | 2.62 | 1.30 | 1.36 | 1.19 |
+| All three, with CUDA graphs | 3.17 | 1.31 | 1.41 | 1.20 |
 
-The first two changes leave the scores identical. `torch.compile` changes them by up to 0.007, and its first clip takes 18
-to 62 seconds. These changes are in [`profiling/study.py`](../profiling/study.py), not in `main.py`.
+- **Large inputs gain less**, because there the GPU is already busy.
+- **Energy** per clip falls from 8.7 to 4.5 J with all three changes at 8 / 1.
+- **Scores** stay identical with the first two changes. `torch.compile` changes them by up to 0.007.
+- **The first clip** takes 17 to 64 seconds with `torch.compile`.
+- **Cached texts** help only when the candidates stay the same between clips.
