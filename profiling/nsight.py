@@ -30,9 +30,10 @@ import torch
 from common import GPU_STAGES, Annotator, Workload, busy_us, environment, table, transformer_layers, write_csv
 from study import VARIANTS, as_first_measured
 
-ORIGINAL, FAST = "as shipped", "all three, with CUDA graphs"
+ORIGINAL, FAST, COMPILED = "as shipped", "all three, with CUDA graphs", "all three, without CUDA graphs"
 RUNS = {  # name of the trace: version of the model, what it is for
     "original": (ORIGINAL, "Original"),
+    "compiled": (COMPILED, "Sped-up, without CUDA graphs"),  # only in the bench jobs
     "fast-graphs": (FAST, "Sped-up, each CUDA graph as one block"),
     "fast-kernels": (FAST, "Sped-up, every kernel inside the graphs"),
 }
@@ -283,7 +284,8 @@ def cmd_report(args) -> None:
         return statistics.median(times[name]["step_ms"]) if name in times else None
 
     whole = {run: summary(steps) for run, steps in traces.items()}
-    rows = [[RUNS[run][1], step_ms("original-alone" if run == "original" else "fast-graphs-alone"), step_ms(run),
+    alone = {"fast-kernels": "fast-graphs-alone"}  # the same program, traced in two ways
+    rows = [[RUNS[run][1], step_ms(alone.get(run, f"{run}-alone")), step_ms(run),
              *s.values()] for run, s in whole.items()]
     parts.append("## Whole model\n\n" + table(
         ["version", "ms without Nsight", "ms with Nsight", *next(iter(whole.values()))], rows) + "\n\n"
@@ -312,6 +314,13 @@ def cmd_report(args) -> None:
                     for (stage, group, name), us in groups.items()]
     kernels.sort(key=lambda r: (list(RUNS).index(r["trace"]), -r["us_per_step"]))
     write_csv(args.out / "kernels.csv", kernels)
+
+    # One line per trace, so that runs at different input sizes can be put side by side.
+    write_csv(args.out / "whole.csv", [
+        {"trace": run, "frames": times[run]["frames"], "batch": times[run]["batch"],
+         "ms_without_nsight": round(step_ms(alone.get(run, f"{run}-alone")) or 0, 3) or None} | {k: round(v, 3) for k, v in whole[run].items()}
+        | {f"{group}: ms": round(sum(r["us_per_step"] for r in kernels if (r["trace"], r["kind"]) == (run, group)) / 1e3, 3)
+           for group in KINDS} for run in traces if run in times])
 
     if layers := layers_by_order(traces["fast-kernels"], "fast-kernels") if "fast-kernels" in traces else []:
         write_csv(args.out / "layers.csv", layers)

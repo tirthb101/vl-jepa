@@ -159,7 +159,18 @@ sbatch --account=ACCOUNT --partition=PARTITION --array=1-$(wc -l < videos.txt)%4
 | `sbatch slurm/study.sbatch` | clip length, batch size and precision; each speedup alone and combined; repeats | `outputs/study-JOBID/study.md` |
 | `sbatch slurm/nsight.sbatch` | the original against the fastest version, traced with Nsight Systems; `*-detailed.nsys-rep` adds layer labels, for viewing only | `outputs/nsight-JOBID/nsight.md` |
 
-These three ask for `--partition=gpu`; give another `--partition` on the command line if yours has a different name. Results:
+To measure everything in one organized set, submit these two. They can run at the same time, each on its own GPU:
+
+| Job | Question | Time on an L40S | Writes to |
+|---|---|---|---|
+| `sbatch slurm/versions.sbatch` | How much does each speedup give, and why? Every version at four input sizes: time, DCGM, power, Nsight traces, kernels, label ranking | about 2.5 h | `outputs/versions-JOBID/bench.md` |
+| `sbatch slurm/scale.sbatch` | What happens with larger inputs? Clip length, batch size, precision and number of texts, up to the memory limit | about 4.5 h | `outputs/scale-JOBID/bench.md` |
+
+- `QUICK=1 sbatch slurm/versions.sbatch` tries every step in about 20 minutes. Do this first, for both.
+- A job that stopped goes on with `RESUME=outputs/versions-JOBID sbatch slurm/versions.sbatch`.
+- Both ask for `node1`, the node where DCGM gave readings. Change `--nodelist` for another cluster.
+
+All of these ask for `--partition=gpu`; give another `--partition` on the command line if yours has a different name. Results:
 [PROFILING.md](PROFILING.md).
 
 ### Environment variables

@@ -114,7 +114,7 @@ def aggregate(rows: list[dict], keys: list[str], steps: int) -> list[dict]:
 def cmd_trace(args) -> None:
     from torch.profiler import ProfilerActivity, profile
 
-    work = Workload(args)
+    work = Workload(args, frames=args.frames, batch=args.batch)
     for _ in range(3):
         work.step(Annotator(work.cuda))
     ann = Annotator(work.cuda, record=True)
@@ -315,6 +315,8 @@ def main() -> None:
     p.add_argument("--config", default="configs/cluster.yaml")
     p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
     p.add_argument("--video", default="examples/sample.mp4")
+    p.add_argument("--frames", type=int, default=8, help="trace: frames per clip")
+    p.add_argument("--batch", type=int, default=1, help="trace: clips per batch")
     p.add_argument("--iters", type=int, default=10)
     p.add_argument("--seconds", type=float, default=6.0, help="sweep: length of each free-running measurement")
     p.add_argument("--region", choices=["step", "layer"], default="step", help="loop: what to capture")

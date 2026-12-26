@@ -13,7 +13,7 @@
 
 set -uo pipefail
 cd "$SLURM_SUBMIT_DIR"
-OUT=outputs/nsight-$SLURM_JOB_ID
+OUT=${NSIGHT_OUT:-outputs/nsight-$SLURM_JOB_ID}  # set by bench.sh, which adds the version without CUDA graphs
 mkdir -p "$OUT"
 
 module load cuda-12.8 2>/dev/null || true
@@ -57,15 +57,20 @@ detailed() {  # like trace, with layer labels, system calls, memory use and vide
 }
 
 alone original "$@"
+[ -n "${NSIGHT_OUT:-}" ] && alone compiled "$@"
 alone fast-graphs "$@"
 trace original graph "$@"
+[ -n "${NSIGHT_OUT:-}" ] && trace compiled graph "$@"
 trace fast-graphs graph "$@"
 trace fast-kernels node "$@"
-detailed original graph "$@"
-detailed fast-graphs graph "$@"
-detailed fast-kernels node "$@"
+if [ -z "${NSIGHT_LIGHT:-}" ]; then
+    detailed original graph "$@"
+    [ -n "${NSIGHT_OUT:-}" ] && detailed compiled graph "$@"
+    detailed fast-graphs graph "$@"
+    detailed fast-kernels node "$@"
+fi
 
 echo; echo "=== report"
 $PY profiling/nsight.py report --out "$OUT" || FAILED="$FAILED report"
-tar -czf "$OUT.tar.gz" -C outputs "nsight-$SLURM_JOB_ID" && ls -lh "$OUT" "$OUT.tar.gz"
+if [ -n "${NSIGHT_OUT:-}" ]; then ls -lh "$OUT"; else tar -czf "$OUT.tar.gz" -C outputs "nsight-$SLURM_JOB_ID" && ls -lh "$OUT" "$OUT.tar.gz"; fi
 [ -z "$FAILED" ] && echo "ALL PARTS FINISHED" || { echo "FAILED:$FAILED"; exit 1; }
