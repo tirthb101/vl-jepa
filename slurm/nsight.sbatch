@@ -13,7 +13,7 @@
 
 set -uo pipefail
 cd "$SLURM_SUBMIT_DIR"
-OUT=${NSIGHT_OUT:-outputs/nsight-$SLURM_JOB_ID}  # set by bench.sh, which adds the version without CUDA graphs
+OUT=${NSIGHT_OUT:-outputs/nsight-$SLURM_JOB_ID}  # set by bench.sh
 mkdir -p "$OUT"
 
 module load cuda-12.8 2>/dev/null || true
@@ -56,18 +56,15 @@ detailed() {  # like trace, with layer labels, system calls, memory use and vide
     FAILED="$FAILED $1-detailed"
 }
 
-alone original "$@"
-[ -n "${NSIGHT_OUT:-}" ] && alone compiled "$@"
-alone fast-graphs "$@"
-trace original graph "$@"
-[ -n "${NSIGHT_OUT:-}" ] && trace compiled graph "$@"
-trace fast-graphs graph "$@"
-trace fast-kernels node "$@"
+GRAPHS="original fast-graphs"; KERNELS=fast-kernels
+# The bench jobs study the sped-up model with the texts encoded on every pass, and also without CUDA graphs.
+[ -n "${NSIGHT_OUT:-}" ] && { GRAPHS="original compiled encoded-graphs"; KERNELS=encoded-kernels; }
+for RUN in $GRAPHS; do alone "$RUN" "$@"; done
+for RUN in $GRAPHS; do trace "$RUN" graph "$@"; done
+trace "$KERNELS" node "$@"
 if [ -z "${NSIGHT_LIGHT:-}" ]; then
-    detailed original graph "$@"
-    [ -n "${NSIGHT_OUT:-}" ] && detailed compiled graph "$@"
-    detailed fast-graphs graph "$@"
-    detailed fast-kernels node "$@"
+    for RUN in $GRAPHS; do detailed "$RUN" graph "$@"; done
+    detailed "$KERNELS" node "$@"
 fi
 
 echo; echo "=== report"

@@ -19,7 +19,8 @@ BENCH=versions
 source slurm/bench.sh
 
 checks
-for V in original tables texts compile compile+graphs tables+compile tables+texts tables+texts+compile fastest; do
+for V in original tables texts compile compile+graphs tables+compile tables+texts tables+texts+compile \
+         "fastest, texts encoded" "fastest, texts cached"; do
     first_start "$V"
 done
 anchor "after the checks"

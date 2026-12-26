@@ -28,7 +28,7 @@ anchor() { bench anchor --label "$1" --seconds "$ANCHOR_SECONDS" || failed ancho
 first_start() {  # the first clip of one version; with torch.compile, once with an empty cache and once with a filled one
     local CACHE; CACHE=$(mktemp -d "$TMPDIR/start-XXXX")
     TMPDIR=$CACHE bench start --version "$1" --cache empty || stop "the version '$1' does not run"
-    case $1 in *compile*|fastest)
+    case $1 in *compile*|fastest*)
         TMPDIR=$CACHE bench start --version "$1" --cache filled || stop "the version '$1' does not run";;
     esac
 }
@@ -36,7 +36,8 @@ first_start() {  # the first clip of one version; with torch.compile, once with 
 traces() {  # frames, batch: Nsight Systems, then PyTorch's profiler for kernels and memory by layer
     local AT="$1-frames-batch-$2" SIZE="--frames $1 --batch $2"
     title "traces at $1 frames, batch $2"
-    if [ ! -f "$OUT/nsight/$AT/finished" ]; then
+    if [ ! -f "$OUT/nsight/$AT/finished" ] || [ ! -f "$OUT/nsight/$AT/encoded-kernels.json" ]; then
+        rm -f "$OUT/nsight/$AT/finished"
         NSIGHT_OUT="$OUT/nsight/$AT" bash slurm/nsight.sbatch $SIZE && touch "$OUT/nsight/$AT/finished" || failed "nsight-$AT"
     fi
     if [ ! -f "$OUT/kernels/$AT/finished" ]; then

@@ -5,7 +5,8 @@
     python profiling/nsight.py report --out DIR              compare the traces in DIR: nsight.md and CSV files
 
 The original is the code as first measured. The sped-up version has the position tables computed once, the candidate
-texts cached, and torch.compile with CUDA graphs. Video decoding is left out.
+texts cached, and torch.compile with CUDA graphs. The bench jobs use a sped-up version that encodes the texts on every
+pass, like the original. Video decoding is left out.
 
 Each version is also recorded with --detailed, for looking at in Nsight: labels for single layers, video decoding, system
 calls and memory use. That slows the program down, so all results come from the light traces and the runs without Nsight.
@@ -30,13 +31,18 @@ import torch
 from common import GPU_STAGES, Annotator, Workload, busy_us, environment, table, transformer_layers, write_csv
 from study import VARIANTS, as_first_measured
 
-ORIGINAL, FAST, COMPILED = "as shipped", "all three, with CUDA graphs", "all three, without CUDA graphs"
+ORIGINAL, FAST = "as shipped", "all three, with CUDA graphs"
+COMPILED, ENCODED = "position tables once + torch.compile", "position tables once + torch.compile + CUDA graphs"
 RUNS = {  # name of the trace: version of the model, what it is for
     "original": (ORIGINAL, "Original"),
-    "compiled": (COMPILED, "Sped-up, without CUDA graphs"),  # only in the bench jobs
+    # The next three only in the bench jobs
+    "compiled": (COMPILED, "Sped-up, texts encoded, without CUDA graphs"),
+    "encoded-graphs": (ENCODED, "Sped-up, texts encoded, each CUDA graph as one block"),
+    "encoded-kernels": (ENCODED, "Sped-up, texts encoded, every kernel inside the graphs"),
     "fast-graphs": (FAST, "Sped-up, each CUDA graph as one block"),
     "fast-kernels": (FAST, "Sped-up, every kernel inside the graphs"),
 }
+WITH_KERNELS = ["encoded-kernels", "fast-kernels"]
 KINDS = ["matrix multiply", "attention", "convolution", "fused by torch.compile", "other small kernels",
          "copies and fills", "whole CUDA graphs"]
 
@@ -197,7 +203,7 @@ def layers_by_order(steps: list[dict], run: str) -> list[dict]:
     MLP. The additions and norms that torch.compile fused between two parts are counted with the part that follows.
     """
     out = []
-    for stage in ("x_encoder", "predictor"):
+    for stage in ("x_encoder", "predictor", "y_encoder"):
         times, counts = defaultdict(list), defaultdict(list)
         for step in steps:
             ops = sorted((o for o in step["ops"] if o["graph"] and o["stage"] == stage and o["kind"] != "copies and fills"),
@@ -205,7 +211,7 @@ def layers_by_order(steps: list[dict], run: str) -> list[dict]:
             multiplies = [o["kind"] == "matrix multiply" and "splitKreduce" not in o["name"] for o in ops]
             layers = sum(o["kind"] == "attention" for o in ops)
             if not layers or sum(multiplies) % layers:
-                return []  # not the structure described above
+                break  # not the structure described above: leave this stage out
             per_layer, done, part = sum(multiplies) // layers, 0, Counter()
             number = Counter()
             for o, multiply in zip(ops, multiplies):
@@ -284,7 +290,7 @@ def cmd_report(args) -> None:
         return statistics.median(times[name]["step_ms"]) if name in times else None
 
     whole = {run: summary(steps) for run, steps in traces.items()}
-    alone = {"fast-kernels": "fast-graphs-alone"}  # the same program, traced in two ways
+    alone = {run: run.replace("kernels", "graphs-alone") for run in WITH_KERNELS}  # the same program, traced in two ways
     rows = [[RUNS[run][1], step_ms(alone.get(run, f"{run}-alone")), step_ms(run),
              *s.values()] for run, s in whole.items()]
     parts.append("## Whole model\n\n" + table(
@@ -322,19 +328,20 @@ def cmd_report(args) -> None:
         | {f"{group}: ms": round(sum(r["us_per_step"] for r in kernels if (r["trace"], r["kind"]) == (run, group)) / 1e3, 3)
            for group in KINDS} for run in traces if run in times])
 
-    if layers := layers_by_order(traces["fast-kernels"], "fast-kernels") if "fast-kernels" in traces else []:
+    shown = [run for run in WITH_KERNELS if run in traces]
+    if layers := [row for run in shown for row in layers_by_order(traces[run], run)]:
         write_csv(args.out / "layers.csv", layers)
         by_part = defaultdict(list)
         for row in layers:
             if row["part"]:
-                by_part[row["stage"], row["part"]].append(row["gpu_us"])
+                by_part[row["trace"], row["stage"], row["part"]].append(row["gpu_us"])
         parts.append("## Layers of the sped-up model\n\n" + table(
-            ["stage", "part", "layers", "median us", "shortest us", "longest us"],
+            ["trace", "stage", "part", "layers", "median us", "shortest us", "longest us"],
             [[*key, len(us), statistics.median(us), min(us), max(us)] for key, us in by_part.items()]) + "\n\n"
             "GPU time per layer, worked out from the order of the kernels. Every layer is in layers.csv. The first "
             "layer of the X-Encoder also holds the patch embedding.")
 
-    compared = [run for run in ("original", "fast-kernels") if run in traces]
+    compared = [run for run in ("original", *shown) if run in traces]
     rows = []
     for group in KINDS:
         row = [group]
@@ -344,7 +351,7 @@ def cmd_report(args) -> None:
         if any(row[1:]):
             rows.append(row)
     if compared:
-        heads = [f"{'original' if run == 'original' else 'sped-up'}: {x}" for run in compared for x in ("count", "ms")]
+        heads = [f"{run}: {x}" for run in compared for x in ("count", "ms")]
         parts.append("## What the GPU runs, per step\n\n" + table(["type", *heads], rows))
     for run in compared:
         top = [r for r in kernels if r["trace"] == run][:15]
@@ -352,7 +359,7 @@ def cmd_report(args) -> None:
             ["stage", "name", "calls per step", "us per step", "mean us"],
             [[r["stage"], r["name"].removeprefix("void ")[:90], r["calls_per_step"], r["us_per_step"], r["mean_us"]]
              for r in top]))
-    if whole.get("fast-kernels", {}).get("graphs"):
+    if any(whole[run]["graphs"] for run in shown):
         parts.append("Warning: nsys traced CUDA graphs as whole blocks in the trace that should show every kernel, so "
                      "the sped-up kernel counts above are incomplete.")
     if detailed := compare_detailed(args.out, traces):

@@ -5,9 +5,10 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
-#SBATCH --time=06:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=slurm-%x-%j.out
 # What happens with larger inputs? The original and the fastest version, up to the memory limit of one GPU.
+# Both encode the candidate texts on every pass.
 # Runs on its own or at the same time as versions.sbatch. DCGM gave readings on node1 only, hence --nodelist.
 # Submit from the project root:   sbatch slurm/scale.sbatch
 # A short test of every step:     QUICK=1 sbatch slurm/scale.sbatch
@@ -20,7 +21,7 @@ source slurm/bench.sh
 LOOP=10; [ -z "$QUICK" ] || LOOP=3
 
 checks
-first_start fastest
+first_start "fastest, texts encoded"
 anchor "after the checks"
 
 title "clip length, batch size and precision"

@@ -163,9 +163,11 @@ To measure everything in one organized set, submit these two. They can run at th
 
 | Job | Question | Time on an L40S | Writes to |
 |---|---|---|---|
-| `sbatch slurm/versions.sbatch` | How much does each speedup give, and why? Every version at four input sizes: time, DCGM, power, Nsight traces, kernels, label ranking | about 2.5 h | `outputs/versions-JOBID/bench.md` |
-| `sbatch slurm/scale.sbatch` | What happens with larger inputs? Clip length, batch size, precision and number of texts, up to the memory limit | about 4.5 h | `outputs/scale-JOBID/bench.md` |
+| `sbatch slurm/versions.sbatch` | How much does each speedup give, and why? Every version at four input sizes: time, DCGM, power, Nsight traces, kernels, label ranking | about 3.5 h | `outputs/versions-JOBID/bench.md` |
+| `sbatch slurm/scale.sbatch` | What happens with larger inputs? Clip length, batch size, precision and number of texts, up to the memory limit | about 6 h | `outputs/scale-JOBID/bench.md` |
 
+- The Nsight traces compare the original with the fastest version that still encodes the candidate texts on every pass.
+  A version that caches the texts is timed as well, to show what caching saves.
 - `QUICK=1 sbatch slurm/versions.sbatch` tries every step in about 20 minutes. Do this first, for both.
 - A job that stopped goes on with `RESUME=outputs/versions-JOBID sbatch slurm/versions.sbatch`.
 - Both ask for `node1`, the node where DCGM gave readings. Change `--nodelist` for another cluster.

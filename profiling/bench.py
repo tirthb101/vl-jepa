@@ -8,9 +8,12 @@
     grid       --out DIR                                clip length, batch size and precision, up to the memory limit
     grid       --out DIR --rounds 3                     the smaller fp16 sizes again, until each has 3 runs
     precision  --out DIR                                the fastest version in bf16 and fp32, the original with eager attention
-    texts      --out DIR                                the original with up to 4096 candidate texts
+    texts      --out DIR                                both with up to 4096 candidate texts
     sustained  --out DIR                                the fastest version without a break, minute by minute
     report     --out DIR                                collect everything in DIR into bench.md and CSV files
+
+"The fastest version" encodes the candidate texts on every pass, like the original. A second one that caches them is timed
+too, to show what caching saves.
 
 Each measurement times the model with nothing else running, then repeats the loop while DCGM and nvidia-smi record.
 Results are saved after every measurement. Run again with the same DIR, and what is already there is skipped.
@@ -43,7 +46,8 @@ from common import (DCGM_FIELDS, MIB, STAGES, Annotator, Workload, dcgm_gpu_id, 
 from study import VARIANTS, as_first_measured, release
 from vljepa.utils.preprocessing import find_videos, read_video, stream_video
 
-ORIGINAL, FASTEST = "original", "fastest"
+ORIGINAL, FASTEST, CACHED = "original", "fastest, texts encoded", "fastest, texts cached"
+OLD_NAMES = {"fastest": CACHED}  # in results of the first version of this script
 VERSIONS = {  # name here: name in study.py
     ORIGINAL: "as shipped",
     "tables": "position tables once",
@@ -53,7 +57,8 @@ VERSIONS = {  # name here: name in study.py
     "tables+compile": "position tables once + torch.compile",
     "tables+texts": "position tables once + cached texts",
     "tables+texts+compile": "all three, without CUDA graphs",
-    FASTEST: "all three, with CUDA graphs",
+    FASTEST: "position tables once + torch.compile + CUDA graphs",
+    CACHED: "all three, with CUDA graphs",
 }
 SIZES = [(8, 1), (8, 8), (32, 1), (64, 1)]  # frames, batch
 GRID_FRAMES = (2, 4, 8, 16, 32, 64)  # the vision encoder was trained with up to 64 frames per clip
@@ -193,6 +198,7 @@ class Results:
         self.uuid = gpu_uuid(args)
         self.where = {"gpu_uuid": self.uuid, "job": os.environ.get("SLURM_JOB_ID"), "host": os.uname().nodename}
         self.data = json.loads(self.path.read_text()) if self.path.exists() else {"environment": environment(args), "rows": []}
+        self.data["rows"] = renamed(self.data["rows"])
 
     def has(self, label: dict) -> bool:
         """Failed measurements are tried again. So is the original on a new GPU: the speedups there need it."""
@@ -207,6 +213,10 @@ class Results:
         temporary = self.path.with_suffix(".tmp")
         temporary.write_text(json.dumps(self.data))
         temporary.replace(self.path)  # a job killed here keeps the old file
+
+
+def renamed(rows: list[dict]) -> list[dict]:
+    return [r | {"version": OLD_NAMES.get(r["version"], r["version"])} for r in rows]
 
 
 def gpu_uuid(args) -> str | None:
@@ -432,16 +442,16 @@ def cmd_precision(args) -> None:
 
 def cmd_texts(args) -> None:
     counts = TEXT_COUNTS[:2] if args.quick else TEXT_COUNTS
-    one_by_one(args, "texts", [{"version": ORIGINAL, "frames": 8, "batch": 1, "texts": n} for n in counts])
+    one_by_one(args, "texts", [{"version": v, "frames": 8, "batch": 1, "texts": n} for v in (ORIGINAL, FASTEST) for n in counts])
 
 
 def cmd_sustained(args) -> None:
     """Back to back for several minutes: does the model slow down once the GPU is hot?"""
     results, recorder = Results(args, "sustained"), Recorder(gpu_uuid(args))
-    if any("error" not in r for r in results.data["rows"]):
-        return
     frames, batch = SUSTAINED_SIZE
     label, work = {"version": FASTEST, "frames": frames, "batch": batch}, None
+    if results.has(label):
+        return
 
     def run():
         nonlocal work
@@ -517,7 +527,7 @@ def cmd_scores(args) -> None:
 # --- report ------------------------------------------------------------------------------------------
 def load(out: Path, name: str) -> list[dict]:
     path = out / f"{name}.json"
-    return json.loads(path.read_text())["rows"] if path.exists() else []
+    return renamed(json.loads(path.read_text())["rows"]) if path.exists() else []
 
 
 def middle(rows: list[dict], *path: str) -> float | None:
@@ -569,7 +579,10 @@ def pick(rows: list[dict], columns: list[str]) -> str:
 def cmd_report(args) -> None:
     everything = {n: load(args.out, n) for n in ("start", "speed", "grid", "precision", "texts", "sustained", "anchor")}
     good = {k: [r for r in v if "error" not in r] for k, v in everything.items()}
-    parts = ["# Profiling bench", "Times are for the model only, per batch, and leave out video decoding."]
+    parts = ["# Profiling bench", "Times are for the model only, per batch, and leave out video decoding.",
+             f"'{FASTEST}' has the position tables computed once and torch.compile with CUDA graphs. Like the original, it runs "
+             f"the Y-Encoder on every pass. '{CACHED}' also reuses the encoded candidate texts, so it skips the Y-Encoder: the "
+             "difference between the two is what caching saves."]
     if (path := args.out / "check.json").exists():
         env = json.loads(path.read_text())["environment"]
         parts.append(f"{env.get('gpu', env['device'])} on {env['host']}, PyTorch {env['torch']}, CUDA {env.get('cuda')}. "
@@ -622,18 +635,18 @@ def cmd_report(args) -> None:
         if full:
             parts.append("Did not fit in GPU memory:\n\n" + table(["version", "dtype", "frames", "batch"], full))
     for name, title, keys in (("precision", "Precision and attention", ["version", "dtype", "attention"]),
-                              ("texts", "Number of candidate texts, original version", ["texts"])):
+                              ("texts", "Number of candidate texts", ["version", "texts"])):
         if everything[name]:
             lines = [{k: r.get(k, "sdpa") for k in keys} | {"frames": r["frames"], "batch": r["batch"]} | summarize([r], []) for r in good[name]]
             text = pick(lines, [*keys, "frames", "batch", "p50 ms", "clips/s", "x_encoder ms", "predictor ms", "y_encoder ms",
                                 "SM active %", "W", "MHz", "power limited %", "J/clip", "peak MiB"])
             write_csv(args.out / f"{name}.csv", lines)
-            full = [f"{r[keys[-1] if name == 'texts' else 'dtype']} at {r['frames']} / {r['batch']}" for r in everything[name] if r.get("error") == OOM]
+            full = [f"{r['version']}, {r[keys[-1] if name == 'texts' else 'dtype']} at {r['frames']} / {r['batch']}" for r in everything[name] if r.get("error") == OOM]
             parts.append(f"## {title}\n\nOne run each.\n\n" + text + (f"\n\nOut of memory: {', '.join(full)}." if full else ""))
     for r in good["sustained"]:
         rows = [[i, m["ms_p50"], m["clips_per_s"], *(m["gpu"].get(k) for k in ("temperature_c", "power_w", "sm_clock_mhz")),
                  100 * m["gpu"]["power_limited"] if "power_limited" in m["gpu"] else None] for i, m in enumerate(r["minutes"], 1)]
-        parts.append(f"## Without a break\n\nThe fastest version at {r['frames']} frames, batch {r['batch']}, while being "
+        parts.append(f"## Without a break\n\nThe version '{r['version']}' at {r['frames']} frames, batch {r['batch']}, while being "
                      "recorded.\n\n" + table(["minute", "p50 ms", "clips/s", "C", "W", "MHz", "power limited %"], rows))
     if good["start"]:
         rows = sorted(good["start"], key=lambda r: (list(VERSIONS).index(r["version"]), r["cache"]))
@@ -661,21 +674,22 @@ def cmd_report(args) -> None:
         with path.open(newline="") as f:
             lines += csv.DictReader(f)
     if lines:
-        runs = ["original", "compiled", "fast-graphs", "fast-kernels"]
+        runs = ["original", "compiled", "encoded-graphs", "encoded-kernels", "fast-graphs", "fast-kernels"]
         lines.sort(key=lambda r: (int(r["frames"]), int(r["batch"]), runs.index(r["trace"])))
         write_csv(args.out / "traces.csv", lines)
         kinds = [k for k in lines[0] if k.endswith(": ms")]
         parts.append("## Nsight traces by input size\n\nPer pass. Take speed from the column without Nsight, which slows every launch. "
-                     "fast-graphs shows each CUDA graph as one block: use it for busy and idle time. fast-kernels shows every kernel: "
+                     f"compiled has no CUDA graphs. The two encoded traces are of '{FASTEST}'. encoded-graphs shows each CUDA "
+                     "graph as one block: use it for busy and idle time. encoded-kernels shows every kernel: "
                      "use it for counts and kernel times.\n\n" + table(
                          ["trace", "frames", "batch", "ms without Nsight", "launch calls", "kernels", "busy ms", "idle ms", "busy %"],
                          [[r[k] for k in ("trace", "frames", "batch", "ms_without_nsight", "launch calls", "kernels", "busy ms",
                                           "idle ms", "busy %")] for r in lines]))
         parts.append("Kernel time by type, in ms per pass:\n\n" + table(
             ["trace", "frames", "batch", *(k.removesuffix(": ms") for k in kinds)],
-            [[r["trace"], r["frames"], r["batch"], *(r[k] for k in kinds)] for r in lines if r["trace"] != "fast-graphs"]))
+            [[r["trace"], r["frames"], r["batch"], *(r[k] for k in kinds)] for r in lines if not r["trace"].endswith("-graphs")]))
     parts.append("## More detail\n\n- nsight/SIZE/nsight.md: stages, layers and longest kernels at that input size\n"
-                 "- kernels/SIZE/report.md: kernel time by layer of the original\n- weights/report.md: weights and operation counts")
+                 "- kernels/SIZE/report.md: kernel time by layer, not compiled, with the position tables computed once\n- weights/report.md: weights and operation counts")
     text = "\n\n".join(parts) + "\n"
     (args.out / "bench.md").write_text(text)
     print(text)

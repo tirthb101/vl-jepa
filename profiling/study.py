@@ -165,6 +165,7 @@ VARIANTS = {
     "torch.compile": [lambda w: compile_networks(w, "default")],
     "torch.compile + CUDA graphs": [lambda w: compile_networks(w, "reduce-overhead")],
     "position tables once + torch.compile": [cache_positions, lambda w: compile_networks(w, "default")],
+    "position tables once + torch.compile + CUDA graphs": [cache_positions, lambda w: compile_networks(w, "reduce-overhead")],
     "position tables once + cached texts": [cache_positions, cache_texts],
     "all three, without CUDA graphs": [cache_positions, cache_texts, lambda w: compile_networks(w, "default")],
     "all three, with CUDA graphs": [cache_positions, cache_texts, lambda w: compile_networks(w, "reduce-overhead")],
